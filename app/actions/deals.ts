@@ -13,6 +13,7 @@ import {
   resolveUserOrgId,
 } from '@/lib/auth'
 import { suggestTargetPrice, type CalcBlock } from '@/lib/breakdown-calc'
+import { freezeFeeAndRecalc } from '@/lib/badges/server'
 
 export interface CreateDealDTO {
   title: string
@@ -283,6 +284,8 @@ export async function submeterProposta(dealId: string, proposedUnitPrice: number
         currentValue: proposedUnitPrice,
         savingValue: totalSaving,
         status: DealStatus.PENDING_APPROVAL,
+        // O primeiro closer a propor fica registrado na mesa (base dos badges do closer).
+        ...(currentDeal.closerId ? {} : { closerId: closerUser.id }),
       },
     })
     await logRound(dealId, 'PROPOSTA', 'CLOSER', closerUser.id, proposedUnitPrice,
@@ -336,8 +339,10 @@ export async function aprovarSaving(dealId: string) {
 
     const updated = await prisma.deal.update({
       where: { id: dealId },
-      data: { status: DealStatus.APPROVED },
+      data: { status: DealStatus.APPROVED, approvedAt: new Date() },
     })
+    // Congela fee e split da mesa (snapshot imutável) e recalcula badges se o módulo estiver ligado.
+    await freezeFeeAndRecalc(dealId)
     await logRound(dealId, 'APROVADA', 'EMPRESA', check.user.id, check.deal.currentValue, 'Proposta aprovada pela empresa.')
 
     revalidateDeals()
