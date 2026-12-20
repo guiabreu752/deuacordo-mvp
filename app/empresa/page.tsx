@@ -2,8 +2,7 @@
 
 import { useState, useRef } from 'react'
 import Link from 'next/link'
-import { supabase } from '@/lib/supabase'
-import { createDeal } from '@/app/actions/deals'
+import { submitPublicDemand } from '@/app/actions/deals'
 
 type Etapa = 'empresa' | 'produto' | 'baseline' | 'confirma' | 'ok'
 
@@ -73,24 +72,17 @@ export default function EmpresaWizardPage() {
   async function enviar() {
     setEnviando(true); setErro('')
     try {
-      // 1. Tenta pegar a sessão ativa do usuário
-      const { data: { session } } = await supabase.auth.getSession()
-      const userId = session?.user?.id || `anon_${Date.now()}`
-      const orgId = session?.user?.user_metadata?.organizationId || `org_${Date.now()}`
-
       const targetVal = f.preco_atual ? parseFloat(f.preco_atual.replace(',', '.')) : 0
       const currentVal = f.preco_alvo ? parseFloat(f.preco_alvo.replace(',', '.')) : 0
       const qty = parseInt(f.quantidade) || 1
 
       // 2. Registra o Deal oficial no Prisma através da Server Action
-      const res = await createDeal({
+      const res = await submitPublicDemand({
         title: f.produto.trim(),
         description: `Descrição: ${f.descricao || 'N/A'} | Qtd: ${qty} ${f.unidade} | Contato: ${f.nome} (${f.email}) | Fornecedor Atual: ${f.fornecedor || 'N/A'}`,
         quantity: qty,
         targetValue: targetVal,
         currentValue: currentVal,
-        organizationId: orgId,
-        createdById: userId,
       })
 
       if (!res.success) {

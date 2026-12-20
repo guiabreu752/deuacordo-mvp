@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import type { NextRequest } from 'next/server'
+import { ADMIN_COOKIE, isAdminSession } from '@/lib/admin-session'
 import Parser from 'rss-parser'
 import { GoogleGenerativeAI } from '@google/generative-ai'
 import { prisma } from '@/lib/prisma'
@@ -13,7 +15,19 @@ const CATEGORIES_MAP: Record<string, string[]> = {
   'Geopolítica': ['china', 'eua', 'guerra', 'sanções', 'tarifa', 'comércio exterior', 'brics', 'governo']
 }
 
-export async function GET() {
+// Só roda com o segredo do cron (Vercel Cron envia "Authorization: Bearer <CRON_SECRET>")
+// ou com a sessão de administrador. Evita que qualquer visitante gaste a cota do Gemini.
+async function isAuthorized(request: NextRequest) {
+  const cronSecret = process.env.CRON_SECRET
+  if (cronSecret && request.headers.get('authorization') === `Bearer ${cronSecret}`) return true
+  return isAdminSession(request.cookies.get(ADMIN_COOKIE)?.value)
+}
+
+export async function GET(request: NextRequest) {
+  if (!(await isAuthorized(request))) {
+    return NextResponse.json({ success: false, error: 'Não autorizado.' }, { status: 401 })
+  }
+
   try {
     const feedUrls = [
       'https://news.google.com/rss/search?q=geopolitica+negocios+comercio+exterior&hl=pt-BR&gl=BR&ceid=BR:pt-419',
@@ -125,8 +139,8 @@ export async function GET() {
       success: true,
       message: `Ingestão com IA concluída! ${totalImportadas} novos artigos completos gerados.`
     })
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Erro na ingestão do Pulse:', error)
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 })
+    return NextResponse.json({ success: false, error: 'Falha na ingestão.' }, { status: 500 })
   }
 }

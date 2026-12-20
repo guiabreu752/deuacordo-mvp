@@ -567,6 +567,16 @@ function ModalDetalhes({ mesa, onClose, onAprovar, aprovando }: {
             ))}
           </div>
 
+          {/* ZOPA: faixa de acordo, abertura e limite */}
+          <Link href={`/dashboard/mesas/${mesa.id}/zopa`}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 transition-all hover:bg-emerald-100">
+            <span>
+              <span className="block text-xs font-black text-emerald-800">Calcular ZOPA da mesa</span>
+              <span className="block text-[11px] text-emerald-700 mt-0.5">Faixa de acordo, preço de abertura e limite para sair</span>
+            </span>
+            <span className="text-emerald-700 font-black" aria-hidden="true">›</span>
+          </Link>
+
           {/* CTA de aprovação */}
           {mesa.status === 'PENDING_APPROVAL' && (
             <div className="rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-600 p-5 text-white space-y-3">

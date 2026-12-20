@@ -1,17 +1,29 @@
 'use server'
 
 import { cookies } from 'next/headers'
+import {
+  ADMIN_COOKIE,
+  ADMIN_SESSION_MAX_AGE,
+  checkAdminPassword,
+  createAdminSessionValue,
+  isAdminConfigured,
+} from '@/lib/admin-session'
 
 export async function loginAdmin(password: string) {
-  const secretKey = process.env.ADMIN_SECRET_KEY || 'minhasenhadifere2026'
+  if (!isAdminConfigured()) {
+    return {
+      success: false,
+      error: 'Acesso admin desativado: configure ADMIN_SECRET_KEY (mínimo 12 caracteres) na Vercel.',
+    }
+  }
 
-  if (password === secretKey) {
+  if (await checkAdminPassword(password)) {
     const cookieStore = await cookies()
-    cookieStore.set('admin_session', 'authenticated', {
+    cookieStore.set(ADMIN_COOKIE, await createAdminSessionValue(), {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 60 * 60 * 24 * 7, // Conectado por 7 dias
+      maxAge: ADMIN_SESSION_MAX_AGE,
       path: '/',
     })
     return { success: true }
@@ -22,6 +34,6 @@ export async function loginAdmin(password: string) {
 
 export async function logoutAdmin() {
   const cookieStore = await cookies()
-  cookieStore.delete('admin_session')
+  cookieStore.delete(ADMIN_COOKIE)
   return { success: true }
 }

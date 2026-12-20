@@ -1,6 +1,6 @@
-import { createClient } from '@supabase/supabase-js'
+import { createBrowserClient } from '@supabase/ssr'
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './supabase-config'
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://oiveubsshejiqsbfkalc.supabase.co'
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'sb_publishable_NDdrht8taW_fZPXlOD-pkA_ZSDyCWr4'
-
-export const supabase = createClient(supabaseUrl, supabaseAnonKey)
+// Cliente do navegador. A sessão fica em cookies (e não só no localStorage),
+// para que as Server Actions consigam identificar o usuário com segurança.
+export const supabase = createBrowserClient(SUPABASE_URL, SUPABASE_ANON_KEY)
