@@ -1,487 +1,220 @@
-'use client'
-import Navbar from './components/Navbar'
+import type { Metadata } from 'next'
+import Image from 'next/image'
 import Link from 'next/link'
 
-const E = '#10B981'   // emerald
-const NAVY = '#0F172A'
-const SLATE = '#F8FAFC'
-const MUTED = '#64748B'
-const BORDER = '#E2E8F0'
-
-function BtnPrimario({ href, children }: { href: string; children: React.ReactNode }) {
-  return (
-    <Link href={href} style={{
-      display:'inline-block', background:E, color:'#fff',
-      padding:'14px 32px', borderRadius:8, fontSize:15, fontWeight:700,
-      textDecoration:'none', letterSpacing:'-0.01em',
-      transition:'opacity .15s',
-    }}
-    onMouseEnter={e=>(e.currentTarget.style.opacity='.88')}
-    onMouseLeave={e=>(e.currentTarget.style.opacity='1')}>
-      {children}
-    </Link>
-  )
+export const metadata: Metadata = {
+  title: 'DeuAcordo.com — Negocie com clareza',
+  description:
+    'Procurement-as-a-Service: descubra quanto o produto realmente custa, negocie com dados e comprove cada real de saving. Success fee de 20% só sobre a economia.',
+  openGraph: {
+    title: 'DeuAcordo.com — Negocie com clareza',
+    description:
+      'Descubra o custo real, entre na mesa com dados e comprove cada real de saving.',
+    url: 'https://deuacordo.com',
+    siteName: 'DeuAcordo.com',
+    locale: 'pt_BR',
+    type: 'website',
+  },
 }
 
-function BtnSecundario({ href, children }: { href: string; children: React.ReactNode }) {
+const MODULES = [
+  { name: 'Deal Desk', on: true },
+  { name: 'AI Breakdown', on: true },
+  { name: 'Pulse', on: true },
+  { name: 'Academy', on: true },
+  { name: 'Matrix', on: false },
+  { name: 'Risk', on: false },
+  { name: 'Auction', on: false },
+  { name: 'Benchmark', on: false },
+  { name: 'Legal', on: false },
+  { name: 'Route', on: false },
+  { name: 'Club', on: false },
+]
+
+const CSS = `a{color:#047857;text-decoration:none}a:hover{text-decoration:underline}.dc-nv a{color:#0F172A;font-size:13px;opacity:.8}.dc-nv a:hover{opacity:1;text-decoration:none}.bt:hover{background:#065F46!important;text-decoration:none}html{scroll-behavior:smooth}`
+
+export default function Home() {
   return (
-    <Link href={href} style={{
-      display:'inline-block', background:'transparent', color:NAVY,
-      padding:'13px 28px', borderRadius:8, fontSize:15, fontWeight:600,
-      textDecoration:'none', border:`1.5px solid ${BORDER}`,
-    }}>
-      {children}
-    </Link>
-  )
-}
+    <>
+      <style>{CSS}</style>
+<div style={{background:'#F8FAFC',color:'#0F172A',fontFamily:"-apple-system,'SF Pro Display','Inter','Helvetica Neue',Arial,sans-serif",WebkitFontSmoothing:'antialiased'}}>
 
-function Stat({ valor, label }: { valor: string; label: string }) {
-  return (
-    <div style={{textAlign:'center', padding:'0 1.5rem'}}>
-      <p style={{fontSize:34, fontWeight:800, color:E, margin:0, letterSpacing:'-0.03em'}}>{valor}</p>
-      <p style={{fontSize:13, color:MUTED, margin:'4px 0 0'}}>{label}</p>
-    </div>
-  )
-}
+<header style={{position:'sticky',top:'0',zIndex:5,background:'rgba(248,250,252,.82)',backdropFilter:'saturate(180%) blur(20px)',borderBottom:'1px solid #E2E8F0'}}>
+<nav style={{maxWidth:'1120px',margin:'0 auto',padding:'0 24px',minHeight:'56px',display:'flex',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:'12px 28px'}}>
+<Link href="/" style={{display:'flex',alignItems:'center',gap:'10px',color:'#0F172A',fontWeight:800,fontSize:'19px',letterSpacing:'-.03em'}}><Image src="/logo.png" alt="" width={34} height={34} style={{objectFit:'contain'}} /><span>DeuAcordo<span style={{color:'#047857'}}>.com</span></span></Link>
+<div className="dc-nv" style={{display:'flex',flexWrap:'wrap',gap:'8px 28px'}}>
+<a href="#modulos">Produto</a><a href="#como">Como funciona</a><a href="#planos">Planos</a><a href="#ecossistema">Ecossistema</a><a href="/academy">Academy</a>
+</div>
+<div style={{display:'flex',alignItems:'center',gap:'18px'}}>
+<a href="/login" style={{color:'#0F172A',fontSize:'13px',fontWeight:500}}>Entrar</a>
+<a className="bt" href="/empresa" style={{background:'#047857',color:'#fff',fontSize:'13px',padding:'8px 16px',borderRadius:'980px',fontWeight:600}}>Começar grátis</a>
+</div>
+</nav>
+</header>
 
-function Step({ num, titulo, desc }: { num: string; titulo: string; desc: string }) {
-  return (
-    <div style={{display:'flex', gap:'1.25rem', alignItems:'flex-start'}}>
-      <div style={{
-        width:40, height:40, borderRadius:'50%', background:E,
-        display:'flex', alignItems:'center', justifyContent:'center',
-        fontSize:15, fontWeight:800, color:'#fff', flexShrink:0,
-      }}>{num}</div>
-      <div>
-        <p style={{fontSize:16, fontWeight:700, color:NAVY, margin:'6px 0 6px'}}>{titulo}</p>
-        <p style={{fontSize:14, color:MUTED, lineHeight:1.65, margin:0}}>{desc}</p>
-      </div>
-    </div>
-  )
-}
+<section style={{maxWidth:'1120px',margin:'0 auto',padding:'104px 24px 0',textAlign:'center'}}>
+<p style={{margin:'0 auto 20px',display:'inline-block',fontSize:'14px',fontWeight:600,color:'#065F46',background:'#ECFDF5',border:'1px solid #A7F3D0',padding:'7px 14px',borderRadius:'980px'}}>Procurement-as-a-Service para quem compra no Brasil e no mundo</p>
+<h1 style={{margin:'0',fontSize:'96px',lineHeight:1.04,fontWeight:700,letterSpacing:'-.045em'}}>Negocie com clareza.</h1>
+<p style={{margin:'26px auto 0',maxWidth:'780px',fontSize:'28px',lineHeight:1.25,fontWeight:500,color:'#64748B',letterSpacing:'-.015em'}}>Descubra quanto o produto realmente custa, entre na mesa com dados e comprove cada real de saving.</p>
+<div style={{marginTop:'38px',display:'flex',flexWrap:'wrap',justifyContent:'center',alignItems:'center',gap:'16px 28px'}}>
+<a className="bt" href="/empresa" style={{background:'#047857',color:'#fff',fontSize:'19px',fontWeight:600,padding:'15px 30px',borderRadius:'980px'}}>Analise um preço grátis</a>
+<a href="#como" style={{fontSize:'19px',fontWeight:500}}>Ver como funciona ›</a>
+</div>
+<p style={{margin:'18px 0 0',fontSize:'14px',color:'#64748B'}}>Grátis para começar · Sem cartão de crédito · Success fee só sobre o saving</p>
 
-export default function LandingPage() {
-  const maxW = { maxWidth:1080, margin:'0 auto', padding:'0 1.5rem' }
+<div style={{margin:'72px auto 0',maxWidth:'980px',background:'#fff',borderRadius:'28px',boxShadow:'0 30px 80px rgba(6,95,70,.14),0 0 0 1px #E2E8F0',textAlign:'left',overflow:'hidden'}}>
+<div style={{display:'flex',alignItems:'center',gap:'8px',padding:'16px 22px',borderBottom:'1px solid #E2E8F0'}}>
+<span style={{width:'12px',height:'12px',borderRadius:'50%',background:'#E2E8F0'}}></span><span style={{width:'12px',height:'12px',borderRadius:'50%',background:'#E2E8F0'}}></span><span style={{width:'12px',height:'12px',borderRadius:'50%',background:'#E2E8F0'}}></span>
+<span style={{marginLeft:'14px',fontSize:'13px',fontWeight:600,color:'#64748B'}}>Deal Desk · Minhas mesas</span>
+</div>
+<div style={{padding:'30px 34px 34px'}}>
+<div style={{display:'flex',flexWrap:'wrap',gap:'24px 56px',marginBottom:'28px'}}>
+<div><div style={{fontSize:'13px',color:'#64748B',fontWeight:500}}>Saving aprovado</div><div style={{fontSize:'44px',fontWeight:700,letterSpacing:'-.035em',color:'#047857'}}>R$ 184 mil</div></div>
+<div><div style={{fontSize:'13px',color:'#64748B',fontWeight:500}}>Em negociação</div><div style={{fontSize:'44px',fontWeight:700,letterSpacing:'-.035em'}}>7 mesas</div></div>
+<div><div style={{fontSize:'13px',color:'#64748B',fontWeight:500}}>Aguardando aprovação</div><div style={{fontSize:'44px',fontWeight:700,letterSpacing:'-.035em'}}>3 mesas</div></div>
+</div>
+<div style={{display:'flex',flexDirection:'column'}}>
+<div style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:'8px 16px',padding:'16px 0',borderTop:'1px solid #E2E8F0'}}><span style={{flex:'1 1 220px',fontSize:'17px',fontWeight:600}}>Chapa de aço 3 mm</span><span style={{fontSize:'15px',color:'#64748B'}}>Saving 9,4%</span><span style={{fontSize:'13px',fontWeight:600,color:'#065F46',background:'#ECFDF5',padding:'5px 12px',borderRadius:'980px'}}>Aprovado</span></div>
+<div style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:'8px 16px',padding:'16px 0',borderTop:'1px solid #E2E8F0'}}><span style={{flex:'1 1 220px',fontSize:'17px',fontWeight:600}}>Frete marítimo Ásia–Santos</span><span style={{fontSize:'15px',color:'#64748B'}}>Saving 5,1%</span><span style={{fontSize:'13px',fontWeight:600,color:'#92400E',background:'#FFFBEB',padding:'5px 12px',borderRadius:'980px'}}>Em aprovação</span></div>
+<div style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:'8px 16px',padding:'16px 0',borderTop:'1px solid #E2E8F0'}}><span style={{flex:'1 1 220px',fontSize:'17px',fontWeight:600}}>Embalagens corrugadas</span><span style={{fontSize:'15px',color:'#64748B'}}>Saving 3,8%</span><span style={{fontSize:'13px',fontWeight:600,color:'#334155',background:'#F1F5F9',padding:'5px 12px',borderRadius:'980px'}}>Em negociação</span></div>
+</div>
+<p style={{margin:'18px 0 0',fontSize:'12px',color:'#64748B'}}>Exemplo ilustrativo com dados fictícios.</p>
+</div>
+</div>
+</section>
 
-  return (
-    <div style={{background:SLATE, color:NAVY, fontFamily:'Inter,system-ui,sans-serif', lineHeight:1.6}}>
+<section style={{maxWidth:'980px',margin:'0 auto',padding:'160px 24px 140px',textAlign:'center'}}>
+<h2 style={{margin:'0',fontSize:'64px',lineHeight:1.08,fontWeight:700,letterSpacing:'-.04em'}}>Todo preço tem uma história.<br /><span style={{color:'#059669'}}>Agora você consegue lê-la.</span></h2>
+</section>
 
-<Navbar />
+<section id="modulos" style={{background:'#F1F5F9',padding:'110px 24px 120px'}}>
+<div style={{maxWidth:'1120px',margin:'0 auto'}}>
+<h2 style={{margin:'0 0 12px',fontSize:'56px',lineHeight:1.07,fontWeight:700,letterSpacing:'-.04em',textAlign:'center'}}>Quatro módulos. Uma decisão melhor.</h2>
+<p style={{margin:'0 auto 64px',maxWidth:'640px',fontSize:'21px',lineHeight:1.4,color:'#64748B',textAlign:'center'}}>Do custo real do fornecedor à aprovação final, cada etapa no seu lugar.</p>
 
-      {/* ── HERO ──────────────────────────────────────── */}
-      <section style={{padding:'6rem 0 4.5rem', textAlign:'center'}}>
-        <div style={maxW}>
-          <div style={{
-            display:'inline-flex', alignItems:'center', gap:8,
-            background:'#ECFDF5', border:'1px solid #6EE7B7',
-            borderRadius:24, padding:'6px 16px', marginBottom:'1.75rem',
-          }}>
-            <span style={{
-              width:8, height:8, borderRadius:'50%', background:E,
-              display:'inline-block', animation:'pulse 2s infinite',
-            }}/>
-            <span style={{fontSize:12, fontWeight:600, color:'#065F46', letterSpacing:'0.05em'}}>
-              SEM SAVING, SEM CUSTO — RISCO ZERO PARA VOCÊ
-            </span>
-          </div>
+<div style={{display:'flex',flexWrap:'wrap',gap:'20px'}}>
+<article style={{flex:'1 1 100%',background:'#fff',borderRadius:'28px',padding:'48px 48px 44px',boxSizing:'border-box'}}>
+<p style={{margin:'0 0 8px',fontSize:'15px',fontWeight:600,color:'#047857'}}>AI Breakdown</p>
+<h3 style={{margin:'0',maxWidth:'620px',fontSize:'44px',lineHeight:1.1,fontWeight:700,letterSpacing:'-.035em'}}>Abra o preço. Veja cada centavo.</h3>
+<p style={{margin:'16px 0 36px',maxWidth:'620px',fontSize:'19px',lineHeight:1.45,color:'#64748B'}}>Decomponha o valor do fornecedor em matéria-prima, mão de obra, energia, frete, impostos e margem. Chegue à mesa com a contraproposta pronta.</p>
+<div style={{display:'flex',height:'56px',borderRadius:'16px',overflow:'hidden',gap:'3px'}}>
+<div style={{flex:52,background:'#064E3B'}}></div><div style={{flex:14,background:'#047857'}}></div><div style={{flex:8,background:'#27AC81'}}></div><div style={{flex:7,background:'#6EE7B7'}}></div><div style={{flex:11,background:'#CBD5E1'}}></div><div style={{flex:8,background:'#F59E0B'}}></div>
+</div>
+<div style={{display:'flex',flexWrap:'wrap',gap:'10px 28px',marginTop:'20px',fontSize:'14px',color:'#475569'}}>
+<span><b style={{color:'#0F172A'}}>52%</b> Matéria-prima</span><span><b style={{color:'#0F172A'}}>14%</b> Mão de obra</span><span><b style={{color:'#0F172A'}}>8%</b> Energia</span><span><b style={{color:'#0F172A'}}>7%</b> Frete</span><span><b style={{color:'#0F172A'}}>11%</b> Impostos</span><span><b style={{color:'#92400E'}}>8%</b> Margem estimada</span>
+</div>
+<p style={{margin:'14px 0 0',fontSize:'12px',color:'#64748B'}}>Exemplo ilustrativo sobre um preço de R$ 100.</p>
+</article>
 
-          <h1 style={{
-            fontSize:'clamp(2rem, 5vw, 3.25rem)', fontWeight:800,
-            lineHeight:1.12, letterSpacing:'-0.03em',
-            margin:'0 auto 1.5rem', maxWidth:780,
-          }}>
-            Sua empresa está pagando mais do que deveria nas compras.{' '}
-            <span style={{color:E}}>Vamos mudar isso.</span>
-          </h1>
+<article style={{flex:'1 1 480px',background:'#fff',borderRadius:'28px',padding:'44px',boxSizing:'border-box'}}>
+<p style={{margin:'0 0 8px',fontSize:'15px',fontWeight:600,color:'#047857'}}>Deal Desk</p>
+<h3 style={{margin:'0',fontSize:'36px',lineHeight:1.12,fontWeight:700,letterSpacing:'-.03em'}}>Governança sem burocracia.</h3>
+<p style={{margin:'14px 0 32px',fontSize:'17px',lineHeight:1.45,color:'#64748B'}}>Propostas, condições e alçadas de aprovação em um fluxo simples e rastreável.</p>
+<div style={{display:'flex',flexWrap:'wrap',gap:'10px',alignItems:'center',fontSize:'14px',fontWeight:600}}>
+<span style={{background:'#F1F5F9',padding:'10px 16px',borderRadius:'980px'}}>Negociação</span><span style={{color:'#94A3B8'}} aria-hidden="true">›</span>
+<span style={{background:'#F1F5F9',padding:'10px 16px',borderRadius:'980px'}}>Proposta</span><span style={{color:'#94A3B8'}} aria-hidden="true">›</span>
+<span style={{background:'#047857',color:'#fff',padding:'10px 16px',borderRadius:'980px'}}>Aprovação</span>
+</div>
+</article>
 
-          <p style={{
-            fontSize:'clamp(1rem, 2vw, 1.2rem)', color:MUTED,
-            maxWidth:580, margin:'0 auto 2.5rem', lineHeight:1.7,
-          }}>
-            Conectamos você a um negociador especializado que busca fornecedores melhores e negocia por você. Você só paga <strong style={{color:NAVY}}>20% da economia real gerada</strong>. Zero risco.
-          </p>
+<article style={{flex:'1 1 480px',background:'#fff',borderRadius:'28px',padding:'44px',boxSizing:'border-box'}}>
+<p style={{margin:'0 0 8px',fontSize:'15px',fontWeight:600,color:'#047857'}}>Pulse</p>
+<h3 style={{margin:'0',fontSize:'36px',lineHeight:1.12,fontWeight:700,letterSpacing:'-.03em'}}>O mercado, antes da reunião.</h3>
+<p style={{margin:'14px 0 28px',fontSize:'17px',lineHeight:1.45,color:'#64748B'}}>Commodities, câmbio e logística em um radar que explica o impacto nos seus custos.</p>
+<div style={{display:'flex',flexDirection:'column'}}>
+<div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'12px 0',borderTop:'1px solid #E2E8F0'}}><span style={{fontSize:'16px',fontWeight:600}}>Câmbio</span><svg width="96" height="28" viewBox="0 0 96 28" aria-hidden="true"><polyline points="0,22 16,18 32,20 48,12 64,14 80,6 96,8" fill="none" stroke="#0F172A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg></div>
+<div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'12px 0',borderTop:'1px solid #E2E8F0'}}><span style={{fontSize:'16px',fontWeight:600}}>Aço e metais</span><svg width="96" height="28" viewBox="0 0 96 28" aria-hidden="true"><polyline points="0,8 16,10 32,7 48,14 64,16 80,20 96,22" fill="none" stroke="#27AC81" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/></svg></div>
+<div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'12px 0',borderTop:'1px solid #E2E8F0'}}><span style={{fontSize:'16px',fontWeight:600}}>Frete marítimo</span><svg width="96" height="28" viewBox="0 0 96 28" aria-hidden="true"><polyline points="0,16 16,16 32,12 48,13 64,9 80,11 96,5" fill="none" stroke="#0F172A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg></div>
+</div>
+</article>
 
-          <div style={{display:'flex', gap:'1rem', justifyContent:'center', flexWrap:'wrap', marginBottom:'4rem'}}>
-            <BtnPrimario href="/empresa">Economize já →</BtnPrimario>
-            <BtnSecundario href="/consultor">Sou consultor de compras</BtnSecundario>
-          </div>
+<article style={{flex:'1 1 100%',background:'#fff',borderRadius:'28px',padding:'44px 48px',boxSizing:'border-box',display:'flex',flexWrap:'wrap',gap:'24px 56px',alignItems:'center',justifyContent:'space-between'}}>
+<div style={{flex:'1 1 420px'}}>
+<p style={{margin:'0 0 8px',fontSize:'15px',fontWeight:600,color:'#047857'}}>Academy</p>
+<h3 style={{margin:'0',fontSize:'36px',lineHeight:1.12,fontWeight:700,letterSpacing:'-.03em'}}>Negocie como quem estudou.</h3>
+<p style={{margin:'14px 0 0',fontSize:'17px',lineHeight:1.45,color:'#64748B'}}>Uma curadoria dos grandes livros de negociação, estratégia e lógica para quem faz compras.</p>
+</div>
+<div style={{display:'flex',gap:'14px'}}>
+<div style={{width:'96px',height:'136px',borderRadius:'8px',background:'#064E3B'}}></div><div style={{width:'96px',height:'136px',borderRadius:'8px',background:'#27AC81'}}></div><div style={{width:'96px',height:'136px',borderRadius:'8px',background:'#E2E8F0'}}></div>
+</div>
+</article>
+</div>
+</div>
+</section>
 
-          {/* Stats bar */}
-          <div style={{
-            display:'flex', justifyContent:'center', flexWrap:'wrap',
-            gap:0, borderTop:`1px solid ${BORDER}`, paddingTop:'3rem',
-            borderBottom:`1px solid ${BORDER}`, paddingBottom:'3rem',
-          }}>
-            <Stat valor="R$ 38.400" label="em saving já gerado" />
-            <div style={{width:1, background:BORDER, margin:'0 0.5rem'}}/>
-            <Stat valor="20%" label="fee só sobre saving real" />
-            <div style={{width:1, background:BORDER, margin:'0 0.5rem'}}/>
-            <Stat valor="100%" label="risco zero para o cliente" />
-            <div style={{width:1, background:BORDER, margin:'0 0.5rem'}}/>
-            <Stat valor="15 dias" label="prazo médio de resultado" />
-          </div>
-        </div>
-      </section>
+<section id="como" style={{maxWidth:'1120px',margin:'0 auto',padding:'130px 24px 120px'}}>
+<h2 style={{margin:'0 0 64px',fontSize:'56px',lineHeight:1.07,fontWeight:700,letterSpacing:'-.04em',textAlign:'center'}}>Do preço ao saving, em três passos.</h2>
+<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:'40px'}}>
+<div><div style={{fontSize:'15px',fontWeight:700,color:'#047857'}}>01</div><h3 style={{margin:'10px 0 10px',fontSize:'26px',fontWeight:700,letterSpacing:'-.02em'}}>Abra o preço</h3><p style={{margin:'0',fontSize:'17px',lineHeight:1.5,color:'#64748B'}}>Informe o produto e o valor cobrado. O AI Breakdown mostra do que ele é feito e onde está a gordura.</p></div>
+<div><div style={{fontSize:'15px',fontWeight:700,color:'#047857'}}>02</div><h3 style={{margin:'10px 0 10px',fontSize:'26px',fontWeight:700,letterSpacing:'-.02em'}}>Negocie com dados</h3><p style={{margin:'0',fontSize:'17px',lineHeight:1.5,color:'#64748B'}}>Leve o custo-alvo e o contexto do Pulse para a mesa. Registre propostas e contrapropostas no Deal Desk.</p></div>
+<div><div style={{fontSize:'15px',fontWeight:700,color:'#047857'}}>03</div><h3 style={{margin:'10px 0 10px',fontSize:'26px',fontWeight:700,letterSpacing:'-.02em'}}>Aprove e comprove</h3><p style={{margin:'0',fontSize:'17px',lineHeight:1.5,color:'#64748B'}}>O saving passa pela alçada certa e fica registrado. A diretoria vê o resultado, não a planilha.</p></div>
+</div>
+</section>
 
-      {/* ── COMO FUNCIONA ─────────────────────────────── */}
-      <section style={{padding:'5rem 0', background:'#fff'}}>
-        <div style={maxW}>
-          <div style={{textAlign:'center', marginBottom:'3.5rem'}}>
-            <p style={{fontSize:12, fontWeight:700, color:E, letterSpacing:'0.1em', marginBottom:10}}>COMO FUNCIONA</p>
-            <h2 style={{fontSize:'clamp(1.5rem,3vw,2.25rem)', fontWeight:800, letterSpacing:'-0.02em', margin:0}}>
-              Três etapas. Resultado garantido.
-            </h2>
-          </div>
+<section id="planos" style={{background:'#F1F5F9',padding:'120px 24px 130px'}}>
+<div style={{maxWidth:'1120px',margin:'0 auto'}}>
+<h2 style={{margin:'0 0 12px',fontSize:'56px',lineHeight:1.07,fontWeight:700,letterSpacing:'-.04em',textAlign:'center'}}>Comece grátis. Cresça quando fizer sentido.</h2>
+<p style={{margin:'0 auto 60px',maxWidth:'620px',fontSize:'21px',lineHeight:1.4,color:'#64748B',textAlign:'center'}}>Você só paga 20% sobre a economia real comprovada. Sem saving, sem custo.</p>
+<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(300px,1fr))',gap:'20px',alignItems:'stretch'}}>
 
-          <div style={{
-            display:'grid',
-            gridTemplateColumns:'repeat(auto-fit, minmax(280px, 1fr))',
-            gap:'2.5rem',
-          }}>
-            <Step
-              num="1"
-              titulo="Cadastre sua demanda"
-              desc="Informe o produto ou serviço que precisa sourcear e o preço que paga hoje. Não é necessário ter cotação prévia — aceitamos descrição simples."
-            />
-            <Step
-              num="2"
-              titulo="Nosso negociador age"
-              desc="Um especialista busca fornecedores alternativos e negocia em nome da DeuAcordo. Sua identidade é protegida pelo protocolo Duplo-Cego — nenhum fornecedor atual é contatado."
-            />
-            <Step
-              num="3"
-              titulo="Você confirma e economiza"
-              desc="Recebe a proposta com o saving calculado. Se aceitar, o fee de 20% é processado automaticamente. Se não houver economia, não há nenhum custo."
-            />
-          </div>
+<div style={{background:'#fff',borderRadius:'28px',padding:'40px',boxSizing:'border-box',display:'flex',flexDirection:'column',gap:'24px',border:'1px solid #E2E8F0'}}>
+<div><h3 style={{margin:'0',fontSize:'24px',fontWeight:700}}>Essencial</h3><p style={{margin:'6px 0 0',fontSize:'15px',color:'#64748B'}}>Para conhecer e provar valor.</p></div>
+<div style={{fontSize:'44px',fontWeight:700,letterSpacing:'-.035em'}}>Grátis</div>
+<ul style={{margin:'0',padding:'0 0 0 18px',fontSize:'15px',lineHeight:1.9,color:'#334155',flex:1}}>
+<li>AI Breakdown para decompor preços</li><li>Pulse: radar de mercado</li><li>Academy: curadoria de livros</li><li>Deal Desk com success fee de 20% sobre o saving</li>
+</ul>
+<a href="/empresa" style={{textAlign:'center',fontSize:'16px',fontWeight:600,padding:'13px',borderRadius:'980px',border:'1.5px solid #047857'}}>Criar conta grátis</a>
+</div>
 
-          <div style={{textAlign:'center', marginTop:'3.5rem'}}>
-            <BtnPrimario href="/empresa">Quero minha primeira economia →</BtnPrimario>
-          </div>
-        </div>
-      </section>
+<div style={{background:'#064E3B',color:'#fff',borderRadius:'28px',padding:'40px',boxSizing:'border-box',display:'flex',flexDirection:'column',gap:'24px',boxShadow:'0 24px 60px rgba(6,78,59,.28)'}}>
+<div><div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'12px'}}><h3 style={{margin:'0',fontSize:'24px',fontWeight:700}}>Pro</h3><span style={{fontSize:'12px',fontWeight:700,color:'#064E3B',background:'#A7F3D0',padding:'5px 10px',borderRadius:'980px'}}>Lista de espera</span></div><p style={{margin:'6px 0 0',fontSize:'15px',color:'#A7F3D0'}}>Para o comprador que negocia toda semana. Preço a definir.</p></div>
+<div style={{fontSize:'44px',fontWeight:700,letterSpacing:'-.035em'}}>R$ [PREÇO]<span style={{fontSize:'17px',fontWeight:500,color:'#A7F3D0',letterSpacing:'0'}}> /usuário/mês</span></div>
+<ul style={{margin:'0',padding:'0 0 0 18px',fontSize:'15px',lineHeight:1.9,color:'#ECFDF5',flex:1}}>
+<li>AI Breakdown ilimitado e exportável</li><li>Deal Desk com alçadas de aprovação</li><li>Pulse com análise de impacto nos custos</li><li>Relatório de saving para a diretoria</li>
+</ul>
+<a href="/empresa" style={{textAlign:'center',fontSize:'16px',fontWeight:600,padding:'13px',borderRadius:'980px',background:'#fff',color:'#064E3B'}}>Entrar na lista de espera</a>
+</div>
 
-      {/* ── PERFIL CARDS ──────────────────────────────── */}
-      <section style={{padding:'5rem 0'}}>
-        <div style={maxW}>
-          <div style={{textAlign:'center', marginBottom:'3rem'}}>
-            <p style={{fontSize:12, fontWeight:700, color:E, letterSpacing:'0.1em', marginBottom:10}}>PARA QUEM É</p>
-            <h2 style={{fontSize:'clamp(1.5rem,3vw,2.25rem)', fontWeight:800, letterSpacing:'-0.02em', margin:0}}>
-              Escolha o seu perfil
-            </h2>
-          </div>
+<div style={{background:'#fff',borderRadius:'28px',padding:'40px',boxSizing:'border-box',display:'flex',flexDirection:'column',gap:'24px',border:'1px solid #E2E8F0'}}>
+<div><h3 style={{margin:'0',fontSize:'24px',fontWeight:700}}>Empresa</h3><p style={{margin:'6px 0 0',fontSize:'15px',color:'#64748B'}}>Para times de suprimentos e Closers.</p></div>
+<div style={{fontSize:'44px',fontWeight:700,letterSpacing:'-.035em'}}>Sob consulta</div>
+<ul style={{margin:'0',padding:'0 0 0 18px',fontSize:'15px',lineHeight:1.9,color:'#334155',flex:1}}>
+<li>Tudo do Pro, para o time inteiro</li><li>Módulos Matrix, Risk e Auction</li><li>Closer DeuAcordo: especialistas negociam por você, pagos por % do saving</li><li>Seu time acessa pelo mesmo painel</li><li>Suporte dedicado</li>
+</ul>
+<a href="/login" style={{textAlign:'center',fontSize:'16px',fontWeight:600,padding:'13px',borderRadius:'980px',border:'1.5px solid #047857'}}>Quero ser um Closer</a>
+</div>
+</div>
+</div>
+</section>
 
-          <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(300px,1fr))', gap:'1.5rem'}}>
+<section id="ecossistema" style={{maxWidth:'1120px',margin:'0 auto',padding:'130px 24px 120px',textAlign:'center'}}>
+<h2 style={{margin:'0',fontSize:'64px',lineHeight:1.07,fontWeight:700,letterSpacing:'-.04em'}}>Onze módulos.<br /><span style={{color:'#059669'}}>Um só ecossistema.</span></h2>
+<p style={{margin:'24px auto 56px',maxWidth:'620px',fontSize:'21px',lineHeight:1.4,color:'#64748B'}}>Comece pelo essencial. Ative novos módulos conforme sua operação cresce.</p>
+<div style={{display:'flex',flexWrap:'wrap',justifyContent:'center',gap:'12px'}}>
+{MODULES.map((m) => m.on ? (
+<span key={m.name} style={{background:'#047857',color:'#fff',fontSize:'17px',fontWeight:600,padding:'14px 26px',borderRadius:'980px'}}>{m.name}</span>
+) : (
+<span key={m.name} style={{background:'#F1F5F9',color:'#475569',fontSize:'17px',fontWeight:500,padding:'14px 26px',borderRadius:'980px'}}>{m.name} · em breve</span>
+))}
+</div>
+</section>
 
-            {/* Card Empresa */}
-            <Link href="/empresa" style={{textDecoration:'none'}}>
-              <div style={{
-                background:'#fff', border:`1.5px solid ${BORDER}`,
-                borderRadius:16, padding:'2rem',
-                transition:'border-color .15s, box-shadow .15s',
-                cursor:'pointer', height:'100%',
-              }}
-              onMouseEnter={e=>{e.currentTarget.style.borderColor=E; e.currentTarget.style.boxShadow=`0 0 0 3px ${E}18`}}
-              onMouseLeave={e=>{e.currentTarget.style.borderColor=BORDER; e.currentTarget.style.boxShadow='none'}}>
-                <div style={{
-                  width:48, height:48, background:'#ECFDF5', borderRadius:12,
-                  display:'flex', alignItems:'center', justifyContent:'center',
-                  fontSize:24, marginBottom:'1.25rem',
-                }}>🏢</div>
-                <p style={{fontSize:11, fontWeight:700, color:E, letterSpacing:'0.08em', marginBottom:8}}>PARA EMPRESAS</p>
-                <h3 style={{fontSize:20, fontWeight:800, color:NAVY, margin:'0 0 0.75rem', letterSpacing:'-0.02em'}}>
-                  Empresa buscando saving
-                </h3>
-                <p style={{fontSize:14, color:MUTED, lineHeight:1.65, margin:'0 0 1.5rem'}}>
-                  Você tem uma compra recorrente e quer pagar menos. Cadastre a demanda, nosso negociador trabalha por você, e você só paga se economizar.
-                </p>
-                <ul style={{listStyle:'none', padding:0, margin:'0 0 1.75rem', display:'flex', flexDirection:'column', gap:8}}>
-                  {['Gratuito para cadastrar','Fee de 20% só sobre saving real','Resultado em até 15 dias','Identidade protegida — fornecedor atual não é contatado'].map(item => (
-                    <li key={item} style={{display:'flex', alignItems:'flex-start', gap:8, fontSize:13, color:NAVY}}>
-                      <span style={{color:E, fontWeight:700, flexShrink:0}}>✓</span> {item}
-                    </li>
-                  ))}
-                </ul>
-                <div style={{
-                  display:'block', background:E, color:'#fff',
-                  padding:'13px 20px', borderRadius:8, fontSize:14,
-                  fontWeight:700, textAlign:'center',
-                }}>
-                  Economize já →
-                </div>
-              </div>
-            </Link>
+<section id="comecar" style={{background:'#064E3B',color:'#fff',padding:'120px 24px 130px',textAlign:'center'}}>
+<div style={{width:'104px',height:'104px',margin:'0 auto 36px',borderRadius:'28px',background:'#fff',display:'flex',alignItems:'center',justifyContent:'center',boxShadow:'0 20px 50px rgba(0,0,0,.25)'}}><Image src="/logo.png" alt="DeuAcordo" width={76} height={76} style={{objectFit:'contain'}} /></div>
+<h2 style={{margin:'0 auto',maxWidth:'860px',fontSize:'64px',lineHeight:1.07,fontWeight:700,letterSpacing:'-.04em'}}>Seu próximo fornecedor já sabe quanto custa. <span style={{color:'#6EE7B7'}}>Agora você também.</span></h2>
+<div style={{marginTop:'42px',display:'flex',flexWrap:'wrap',justifyContent:'center',alignItems:'center',gap:'16px 28px'}}>
+<a href="/empresa" style={{background:'#fff',color:'#064E3B',fontSize:'19px',fontWeight:600,padding:'15px 30px',borderRadius:'980px'}}>Analise um preço grátis</a>
+<a href="#como" style={{color:'#A7F3D0',fontSize:'19px',fontWeight:500}}>Ver como funciona ›</a>
+</div>
+<p style={{margin:'18px 0 0',fontSize:'14px',color:'#A7F3D0'}}>Sem cartão de crédito. Você só paga sobre o saving.</p>
+</section>
 
-            {/* Card Consultor */}
-            <Link href="/consultor" style={{textDecoration:'none'}}>
-              <div style={{
-                background:'#fff', border:`1.5px solid ${BORDER}`,
-                borderRadius:16, padding:'2rem',
-                transition:'border-color .15s, box-shadow .15s',
-                cursor:'pointer', height:'100%',
-              }}
-              onMouseEnter={e=>{e.currentTarget.style.borderColor='#F59E0B'; e.currentTarget.style.boxShadow='0 0 0 3px #F59E0B18'}}
-              onMouseLeave={e=>{e.currentTarget.style.borderColor=BORDER; e.currentTarget.style.boxShadow='none'}}>
-                <div style={{
-                  width:48, height:48, background:'#FFFBEB', borderRadius:12,
-                  display:'flex', alignItems:'center', justifyContent:'center',
-                  fontSize:24, marginBottom:'1.25rem',
-                }}>🎯</div>
-                <p style={{fontSize:11, fontWeight:700, color:'#B45309', letterSpacing:'0.08em', marginBottom:8}}>PARA CONSULTORES</p>
-                <h3 style={{fontSize:20, fontWeight:800, color:NAVY, margin:'0 0 0.75rem', letterSpacing:'-0.02em'}}>
-                  Consultor de saving
-                </h3>
-                <p style={{fontSize:14, color:MUTED, lineHeight:1.65, margin:'0 0 1.5rem'}}>
-                  Você tem experiência em compras, negociação ou KAM. Receba mesas prontas, negocie no seu tempo e ganhe 70% do fee gerado — sem chefe, sem CLT.
-                </p>
-                <ul style={{listStyle:'none', padding:0, margin:'0 0 1.75rem', display:'flex', flexDirection:'column', gap:8}}>
-                  {['70% do saving fee diretamente para você','Escolha as mesas que aceitar','Trabalhe de qualquer lugar','Saque disponível após cada mesa concluída'].map(item => (
-                    <li key={item} style={{display:'flex', alignItems:'flex-start', gap:8, fontSize:13, color:NAVY}}>
-                      <span style={{color:'#F59E0B', fontWeight:700, flexShrink:0}}>✓</span> {item}
-                    </li>
-                  ))}
-                </ul>
-                <div style={{
-                  display:'block', background:'#F59E0B', color:'#0F172A',
-                  padding:'13px 20px', borderRadius:8, fontSize:14,
-                  fontWeight:700, textAlign:'center',
-                }}>
-                  Quero ser Closer →
-                </div>
-              </div>
-            </Link>
+<footer style={{maxWidth:'1120px',margin:'0 auto',padding:'36px 24px 48px',display:'flex',flexWrap:'wrap',justifyContent:'space-between',gap:'12px 24px',fontSize:'12px',color:'#64748B'}}>
+<span style={{display:'flex',alignItems:'center',gap:'10px'}}><Image src="/logo.png" alt="" width={22} height={22} style={{objectFit:'contain'}} />© 2026 DeuAcordo.com. Todos os direitos reservados.</span>
+<span>Procurement-as-a-Service &amp; Strategic Sourcing</span>
+</footer>
+</div>
 
-          </div>
-        </div>
-      </section>
-
-      {/* ── GARANTIA / OBJEÇÃO KILLER ─────────────────── */}
-      <section style={{padding:'5rem 0', background:'#fff'}}>
-        <div style={{...maxW, maxWidth:760}}>
-          <div style={{
-            border:`1.5px solid #A7F3D0`, borderRadius:16,
-            padding:'2.5rem', background:'#ECFDF5', textAlign:'center',
-          }}>
-            <p style={{fontSize:32, fontWeight:800, color:E, margin:'0 0 0.75rem', letterSpacing:'-0.02em'}}>
-              Sem saving = sem custo.
-            </p>
-            <p style={{fontSize:16, color:'#065F46', lineHeight:1.7, margin:'0 0 2rem'}}>
-              O fee de 20% é cobrado exclusivamente sobre a economia real e auditável gerada. Se o negociador não encontrar uma alternativa mais barata com as mesmas especificações, você não paga absolutamente nada. Sem mensalidade, sem taxa de cadastro, sem contrato de fidelidade.
-            </p>
-            <BtnPrimario href="/empresa">Abrir minha primeira demanda →</BtnPrimario>
-          </div>
-        </div>
-      </section>
-
-      {/* ── CTA FINAL ─────────────────────────────────── */}
-      <section style={{padding:'6rem 0', textAlign:'center'}}>
-        <div style={maxW}>
-          <h2 style={{fontSize:'clamp(1.5rem,3.5vw,2.5rem)', fontWeight:800, letterSpacing:'-0.02em', margin:'0 0 1rem'}}>
-            Pronto para descobrir quanto sua empresa está deixando na mesa?
-          </h2>
-          <p style={{fontSize:16, color:MUTED, margin:'0 auto 2.5rem', maxWidth:480, lineHeight:1.65}}>
-            Cadastre em menos de 3 minutos. Sem cartão de crédito, sem compromisso.
-          </p>
-          <BtnPrimario href="/empresa">Economize já — é gratuito →</BtnPrimario>
-        </div>
-      </section>
-
-      {/* ── FOOTER PREMIUM B2B ── */}
-      <footer
-        style={{
-          position: 'relative',
-          background: 'radial-gradient(circle at 50% 0%, #064E3B 0%, #061A14 35%, #020617 100%)',
-          color: '#F8FAFC',
-          padding: '4.5rem 1.5rem 2.5rem',
-          borderTop: '1px solid rgba(16, 185, 129, 0.2)',
-          overflow: 'hidden',
-        }}
-      >
-        {/* Ponto de Brilho Esmeralda Superior */}
-        <div
-          style={{
-            position: 'absolute',
-            top: '-100px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            width: '600px',
-            height: '200px',
-            background: 'radial-gradient(circle, rgba(16, 185, 129, 0.25) 0%, rgba(0,0,0,0) 70%)',
-            pointerEvents: 'none',
-          }}
-        />
-
-        <div style={{ maxWidth: 1180, margin: '0 auto', position: 'relative', zIndex: 1 }}>
-          {/* Grid Principal de Conteúdo */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-              gap: '3rem',
-              marginBottom: '3.5rem',
-            }}
-          >
-            {/* Coluna 1: Logo & Branding */}
-            <div style={{ gridColumn: 'span 1', maxWidth: 300 }}>
-              <Link href="/" style={{ display: 'flex', alignItems: 'center', gap: '10px', textDecoration: 'none', marginBottom: '1.25rem' }}>
-                <img src="/logo.png" alt="DeuAcordo.com" style={{ height: 40, width: 'auto', objectFit: 'contain' }} />
-                <span style={{ fontWeight: 800, fontSize: 20, color: '#FFFFFF', letterSpacing: '-0.02em' }}>
-                  DeuAcordo<span style={{ color: '#10B981' }}>.com</span>
-                </span>
-              </Link>
-              <p style={{ fontSize: 13, color: '#94A3B8', lineHeight: 1.6, marginBottom: '1.5rem' }}>
-                A primeira plataforma de Procurement-as-a-Service B2B com modelo Success Fee (20%). Redução real de custos com risco zero.
-              </p>
-              {/* Redes Sociais */}
-              <div style={{ display: 'flex', gap: '0.75rem' }}>
-                {['LinkedIn', 'Instagram', 'WhatsApp'].map((rede) => (
-                  <a
-                    key={rede}
-                    href="#"
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: '50%',
-                      background: 'rgba(255, 255, 255, 0.05)',
-                      border: '1px solid rgba(255, 255, 255, 0.1)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#10B981',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      textDecoration: 'none',
-                      transition: 'all 0.2s ease',
-                    }}
-                    onMouseEnter={(e) => {
-                      e.currentTarget.style.background = '#10B981'
-                      e.currentTarget.style.color = '#FFFFFF'
-                    }}
-                    onMouseLeave={(e) => {
-                      e.currentTarget.style.background = 'rgba(255, 255, 255, 0.05)'
-                      e.currentTarget.style.color = '#10B981'
-                    }}
-                  >
-                    {rede[0]}
-                  </a>
-                ))}
-              </div>
-            </div>
-
-            {/* Coluna 2: Navegação */}
-            <div>
-              <p style={{ fontSize: 12, fontWeight: 700, color: '#10B981', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: '1.25rem' }}>
-                NAVEGAÇÃO
-              </p>
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: 13 }}>
-                {[
-                  { label: 'Para Empresas', href: '/empresa' },
-                  { label: 'Para Consultores / Closers', href: '/consultor' },
-                  { label: 'Planos & Success Fee', href: '/#planos' },
-                  { label: 'Categorias & Insumos', href: '/#produtos' },
-                  { label: 'Rede de Negociadores', href: '/#comunidade' },
-                ].map((item) => (
-                  <li key={item.label}>
-                    <Link href={item.href} style={{ color: '#CBD5E1', textDecoration: 'none', transition: 'color 0.15s' }}
-                      onMouseEnter={(e) => (e.currentTarget.style.color = '#10B981')}
-                      onMouseLeave={(e) => (e.currentTarget.style.color = '#CBD5E1')}
-                    >
-                      {item.label}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Coluna 3: Categorias de Procurement */}
-            <div>
-              <p style={{ fontSize: 12, fontWeight: 700, color: '#10B981', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: '1.25rem' }}>
-                CATEGORIAS B2B
-              </p>
-              <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: 13 }}>
-                {['Embalagens & Papelão', 'Licenças de Software ERP', 'Frotas & Combustível', 'Logística & Fretes', 'EPIs & Material Operacional'].map((cat) => (
-                  <li key={cat} style={{ color: '#CBD5E1' }}>
-                    {cat}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Coluna 4: Contato & Atendimento */}
-            <div>
-              <p style={{ fontSize: 12, fontWeight: 700, color: '#10B981', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: '1.25rem' }}>
-                CONTATO
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: 13, color: '#CBD5E1' }}>
-                <p style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  ✉️ <span style={{ color: '#F8FAFC', fontWeight: 600 }}>contato@deuacordo.com</span>
-                </p>
-                <p style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  📍 <span>São Paulo - SP · Brasil</span>
-                </p>
-              </div>
-            </div>
-
-            {/* Coluna 5: Comece Agora */}
-            <div>
-              <p style={{ fontSize: 12, fontWeight: 700, color: '#10B981', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: '1.25rem' }}>
-                COMECAR AGORA
-              </p>
-              <p style={{ fontSize: 13, color: '#94A3B8', marginBottom: '1rem', lineHeight: 1.5 }}>
-                Abra sua primeira demanda de compras sem mensalidade e pague apenas se economizar.
-              </p>
-              <Link
-                href="/empresa"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  color: '#10B981',
-                  fontWeight: 700,
-                  fontSize: 14,
-                  textDecoration: 'none',
-                }}
-              >
-                Cadastrar demanda ↗
-              </Link>
-            </div>
-          </div>
-
-          {/* Divisor */}
-          <div style={{ height: 1, background: 'rgba(255, 255, 255, 0.1)', marginBottom: '2rem' }} />
-
-          {/* Rodapé Inferior (Copyright + Termos) */}
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '1rem',
-              fontSize: 12,
-              color: '#64748B',
-            }}
-          >
-            <div>
-              © {new Date().getFullYear()} DeuAcordo.com. Todos os direitos reservados.
-            </div>
-
-            <div style={{ display: 'flex', gap: '1.5rem' }}>
-              <a href="#" style={{ color: '#64748B', textDecoration: 'none' }}>Política de Privacidade</a>
-              <a href="#" style={{ color: '#64748B', textDecoration: 'none' }}>Termos de Uso</a>
-              <a href="#" style={{ color: '#64748B', textDecoration: 'none' }}>Protocolo Duplo-Cego</a>
-            </div>
-          </div>
-        </div>
-      </footer>
-
-      <style>{`
-        @keyframes pulse {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.4; }
-        }
-        * { box-sizing: border-box; }
-      `}</style>
-    </div>
+    </>
   )
 }
