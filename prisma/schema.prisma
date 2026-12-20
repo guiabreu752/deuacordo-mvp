@@ -56,6 +56,8 @@ model Organization {
   deals          Deal[]
   costBreakdowns CostBreakdown[]
   costSettings   OrgCostSettings?
+  badge          UserBadge?
+  badgeHistory   BadgeHistory[]
 
   @@map("organizations")
 }
@@ -71,6 +73,10 @@ model User {
 
   organizations UsersOnOrganizations[]
   createdDeals  Deal[]                 @relation("CreatedDeals")
+  closedDeals   Deal[]                 @relation("ClosedDeals")
+  badge         UserBadge?
+  badgeHistory  BadgeHistory[]
+  notifications Notification[]
 
   @@map("users")
 }
@@ -115,9 +121,17 @@ model Deal {
 
   rounds DealRound[]
 
+  // Closer que assumiu a mesa (primeira proposta enviada). Nunca exposto à empresa como identidade, só o badge.
+  closerId String?
+  closer   User?   @relation("ClosedDeals", fields: [closerId], references: [id])
+
+  approvedAt  DateTime?
+  feeSnapshot DealFeeSnapshot?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@index([closerId])
   @@map("deals")
 }
 
@@ -284,4 +298,120 @@ model NewsArticleOnCategories {
 
   @@id([articleId, categoryId])
   @@map("news_article_categories")
+}
+// --------------------------------------
+// BADGES DE RELACIONAMENTO (módulo "badges", desligado por padrão)
+// --------------------------------------
+
+enum BadgeSide {
+  COMPANY
+  CLOSER
+}
+
+enum BadgeMetric {
+  SAVING
+  CLOSED_VALUE
+}
+
+// Linha única (id = "global"). Tudo que o admin pode editar.
+model BadgeConfig {
+  id                 String      @id @default("global")
+  metric             BadgeMetric @default(SAVING)
+  windowMonths       Int         @default(12)
+  graceDays          Int         @default(30)
+  feeFloorPct        Float       @default(25)
+  platformMinTakePct Float       @default(6)
+  updatedAt          DateTime    @updatedAt
+
+  @@map("badge_config")
+}
+
+// Um nível por lado. Percentuais em 0-100.
+model BadgeTier {
+  id               String    @id @default(cuid())
+  side             BadgeSide
+  level            Int
+  name             String
+  minSaving        Float     @default(0)
+  minClosedValue   Float     @default(0)
+  minActivityValue Float     @default(0)
+  feePct           Float?    // lado COMPANY: fee sobre o saving
+  closerSharePct   Float?    // lado CLOSER: parcela do closer no fee
+
+  @@unique([side, level])
+  @@map("badge_tiers")
+}
+
+// Badge atual: da organização (COMPANY) ou do usuário (CLOSER).
+model UserBadge {
+  id             String        @id @default(cuid())
+  side           BadgeSide
+  organizationId String?       @unique
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?       @unique
+  user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  level          Int           @default(1)
+  graceStartedAt DateTime?
+  maxLevel       Int           @default(1)
+  maxLevelAt     DateTime?
+  updatedAt      DateTime      @updatedAt
+
+  @@map("user_badges")
+}
+
+model BadgeHistory {
+  id             String        @id @default(cuid())
+  side           BadgeSide
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fromLevel      Int?
+  toLevel        Int
+  reason         String        // INICIAL | PROMOCAO | REBAIXAMENTO | RENOVACAO
+  metric         BadgeMetric
+  metricValue    Float
+  createdAt      DateTime      @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([userId, createdAt])
+  @@map("badge_history")
+}
+
+// Snapshot imutável gravado quando a mesa vira APPROVED (o banco bloqueia UPDATE/DELETE).
+model DealFeeSnapshot {
+  id               String   @id @default(cuid())
+  dealId           String   @unique
+  deal             Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  badgesApplied    Boolean
+  companyLevel     Int?
+  companyBadge     String?
+  closerLevel      Int?
+  closerBadge      String?
+  savingValue      Float
+  feePct           Float
+  closerSharePct   Float
+  platformSharePct Float
+  feeValue         Float
+  closerValue      Float
+  platformValue    Float
+  marginAdjusted   Boolean  @default(false)
+  log              String?
+  createdAt        DateTime @default(now())
+
+  @@map("deal_fee_snapshots")
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      String    // BADGE_PROMOCAO | BADGE_RISCO | BADGE_REBAIXAMENTO
+  title     String
+  body      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@map("notifications")
 }
