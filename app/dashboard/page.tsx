@@ -247,7 +247,7 @@ export default function DashboardHubPage() {
             <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-slate-600">
               {!hasCompany
                 ? 'Leva menos de um minuto. A razão social fica protegida: quem negocia atua em nome da DeuAcordo.'
-                : 'Informe o produto, o preço que você paga hoje e o preço que quer pagar. Um Closer assume a negociação e você só paga um percentual do valor quando o acordo fecha, com taxa menor a cada badge.'}
+                : 'Informe o produto, o preço que você paga hoje e o preço que quer pagar. Negociadores disputam às cegas o melhor preço e você só paga um percentual do valor quando o acordo fecha, com taxa menor a cada badge.'}
             </p>
             <div className="mt-5">
               <PrimaryButton onClick={() => handleAcessarEmpresa()}>
@@ -339,7 +339,7 @@ export default function DashboardHubPage() {
             <p className="mt-1.5 text-sm leading-relaxed text-emerald-100">
               {isCloser
                 ? 'Veja as mesas abertas, envie propostas e acompanhe seus ganhos.'
-                : 'Assuma mesas abertas, traga propostas melhores e receba a maior parte do fee. Sua parte sobe a cada badge.'}
+                : 'Dispute mesas abertas às cegas: o melhor preço vence e você recebe a maior parte do fee. Sua parte sobe a cada badge.'}
             </p>
           </div>
           <button

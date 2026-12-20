@@ -280,7 +280,7 @@ export default function EmpresaWizardPage() {
             <p style={{ fontSize: 11, color: '#047857', fontWeight: 700, letterSpacing: '0.07em', margin: '0 0 10px' }}>PRÓXIMOS PASSOS</p>
             {[
               'Sua demanda fica disponível na vitrine de negociações.',
-              'Um Closer qualificado assume a mesa e busca fornecedores.',
+              'Negociadores qualificados disputam às cegas o melhor preço para você.',
               'Sua identidade permanece protegida (Duplo-Cego).',
               'Você acompanha a proposta gerada diretamente no seu Dashboard.',
               'Se você aprovar a proposta, paga o acordo pela plataforma, com o fee do seu badge.'

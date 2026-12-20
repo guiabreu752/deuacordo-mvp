@@ -1,71 +1,58 @@
-// Regras do ciclo de vida da mesa (puro, sem banco). Toda ação do servidor passa por aqui.
+// Regras do ciclo de vida da mesa (puro, sem banco). Modelo de disputa às cegas:
+// qualquer Closer entra na mesa ao enviar proposta; a empresa vê todas e aprova uma.
 
 export type DealStatusName = 'DRAFT' | 'IN_NEGOTIATION' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'COMPLETED'
-export type DealAction = 'PUBLISH' | 'CLAIM' | 'RELEASE' | 'PROPOSE' | 'APPROVE' | 'COUNTER' | 'CANCEL' | 'SET_DUE' | 'NOTE'
-export type Actor = 'EMPRESA' | 'CLOSER_ASSIGNED' | 'CLOSER_OTHER' | 'SISTEMA'
+export type DealAction = 'PUBLISH' | 'PROPOSE' | 'WITHDRAW' | 'APPROVE' | 'COUNTER' | 'CANCEL' | 'SET_DUE' | 'NOTE'
+export type Actor = 'EMPRESA' | 'CLOSER'
 
 export const OPEN_STATUSES: DealStatusName[] = ['DRAFT', 'IN_NEGOTIATION', 'PENDING_APPROVAL']
 export const FINAL_STATUSES: DealStatusName[] = ['APPROVED', 'REJECTED', 'COMPLETED']
+const EM_DISPUTA: DealStatusName[] = ['IN_NEGOTIATION', 'PENDING_APPROVAL']
 
-const RULES: Record<DealAction, { from: DealStatusName[]; actors: Actor[]; to?: DealStatusName }> = {
-  PUBLISH: { from: ['DRAFT'], actors: ['EMPRESA'], to: 'IN_NEGOTIATION' },
-  CLAIM:   { from: ['IN_NEGOTIATION'], actors: ['CLOSER_OTHER', 'CLOSER_ASSIGNED'] },
-  RELEASE: { from: ['IN_NEGOTIATION', 'PENDING_APPROVAL'], actors: ['EMPRESA', 'CLOSER_ASSIGNED', 'SISTEMA'] },
-  PROPOSE: { from: ['IN_NEGOTIATION'], actors: ['CLOSER_ASSIGNED'], to: 'PENDING_APPROVAL' },
-  APPROVE: { from: ['PENDING_APPROVAL'], actors: ['EMPRESA'], to: 'APPROVED' },
-  COUNTER: { from: ['PENDING_APPROVAL'], actors: ['EMPRESA'], to: 'IN_NEGOTIATION' },
-  CANCEL:  { from: ['DRAFT', 'IN_NEGOTIATION', 'PENDING_APPROVAL'], actors: ['EMPRESA'], to: 'REJECTED' },
-  SET_DUE: { from: ['DRAFT', 'IN_NEGOTIATION', 'PENDING_APPROVAL'], actors: ['EMPRESA'] },
-  NOTE:    { from: ['DRAFT', 'IN_NEGOTIATION', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'COMPLETED'], actors: ['EMPRESA', 'CLOSER_ASSIGNED'] },
+const RULES: Record<DealAction, { from: DealStatusName[]; actors: Actor[] }> = {
+  PUBLISH:  { from: ['DRAFT'], actors: ['EMPRESA'] },
+  PROPOSE:  { from: EM_DISPUTA, actors: ['CLOSER'] },
+  WITHDRAW: { from: EM_DISPUTA, actors: ['CLOSER'] },
+  APPROVE:  { from: ['PENDING_APPROVAL'], actors: ['EMPRESA'] },
+  COUNTER:  { from: ['PENDING_APPROVAL'], actors: ['EMPRESA'] },
+  CANCEL:   { from: OPEN_STATUSES, actors: ['EMPRESA'] },
+  SET_DUE:  { from: OPEN_STATUSES, actors: ['EMPRESA'] },
+  NOTE:     { from: [...OPEN_STATUSES, ...FINAL_STATUSES], actors: ['EMPRESA', 'CLOSER'] },
 }
 
 const MSG: Record<DealAction, string> = {
   PUBLISH: 'Só rascunhos podem ser publicados.',
-  CLAIM: 'Esta mesa não está disponível para ser assumida.',
-  RELEASE: 'Não há negociador para liberar nesta mesa.',
-  PROPOSE: 'Esta mesa não está aberta para a sua proposta.',
-  APPROVE: 'Só é possível aprovar mesas aguardando aprovação.',
-  COUNTER: 'Só é possível contrapropor quando há uma proposta aguardando aprovação.',
+  PROPOSE: 'Esta mesa não está recebendo propostas.',
+  WITHDRAW: 'Esta disputa já foi encerrada.',
+  APPROVE: 'Só é possível aprovar quando há proposta na mesa.',
+  COUNTER: 'Só é possível pedir nova rodada quando há proposta na mesa.',
   CANCEL: 'Esta mesa já foi encerrada.',
   SET_DUE: 'Esta mesa já foi encerrada.',
   NOTE: 'Você não participa desta mesa.',
 }
 
-export function canDo(action: DealAction, status: DealStatusName, actor: Actor): { ok: true; to?: DealStatusName } | { ok: false; error: string } {
+export function canDo(action: DealAction, status: DealStatusName, actor: Actor | null): { ok: true } | { ok: false; error: string } {
   const r = RULES[action]
-  if (!r.actors.includes(actor)) {
-    if (action === 'PROPOSE' && actor === 'CLOSER_OTHER') return { ok: false, error: 'Assuma a mesa antes de enviar proposta. Outro negociador pode estar com ela.' }
-    return { ok: false, error: actor === 'EMPRESA' || action === 'NOTE' ? MSG[action] : 'Você não tem permissão para esta ação.' }
-  }
+  if (!actor || !r.actors.includes(actor)) return { ok: false, error: 'Você não tem permissão para esta ação.' }
   if (!r.from.includes(status)) return { ok: false, error: MSG[action] }
-  return { ok: true, to: r.to }
+  return { ok: true }
 }
 
-/** Uma reserva (claim) só vale enquanto não expirou. */
-export function claimActive(claimExpiresAt: Date | null | undefined, now = new Date()): boolean {
-  return !!claimExpiresAt && claimExpiresAt.getTime() > now.getTime()
-}
-
-/** Papel de quem age sobre a mesa. */
-export function actorFor(input: { isMember: boolean; isCloser: boolean; userId: string; closerId: string | null; claimExpiresAt: Date | null; status: DealStatusName }, now = new Date()): Actor | null {
+/** Membro da empresa age como EMPRESA (mesmo sendo closer); closer de fora age como CLOSER. */
+export function actorFor(input: { isMember: boolean; isCloser: boolean }): Actor | null {
   if (input.isMember) return 'EMPRESA'
-  if (!input.isCloser) return null
-  const holds = input.closerId === input.userId
-  // Na aprovação pendente a reserva não expira: a proposta já é dele.
-  if (holds && (input.status === 'PENDING_APPROVAL' || FINAL_STATUSES.includes(input.status) || claimActive(input.claimExpiresAt, now))) return 'CLOSER_ASSIGNED'
-  return 'CLOSER_OTHER'
+  return input.isCloser ? 'CLOSER' : null
 }
 
-/** Pode outro closer assumir agora? Livre se ninguém tem reserva ativa. */
-export function claimAvailable(deal: { status: DealStatusName; closerId: string | null; claimExpiresAt: Date | null }, userId: string, now = new Date()) {
-  if (deal.status !== 'IN_NEGOTIATION') return false
-  if (!deal.closerId || deal.closerId === userId) return true
-  return !claimActive(deal.claimExpiresAt, now)
+/** Status da mesa depois de mudar as propostas ativas: com proposta, aguarda aprovação. */
+export function statusAfterProposals(current: DealStatusName, activeCount: number): DealStatusName {
+  if (!EM_DISPUTA.includes(current)) return current
+  return activeCount > 0 ? 'PENDING_APPROVAL' : 'IN_NEGOTIATION'
 }
 
 export interface ProposalCheck { ok: boolean; error?: string; saving: number; savingPct: number }
 
-/** Proposta: preço abaixo do atual e saving mínimo. Valores unitários; saving total pela quantidade. */
+/** Proposta: preço abaixo do pago hoje e saving mínimo. Valores unitários; saving total pela quantidade. */
 export function checkProposal(baselineUnit: number, proposedUnit: number, quantity: number, minSavingPct = 3): ProposalCheck {
   const qty = Math.max(1, Math.floor(quantity || 1))
   if (!Number.isFinite(proposedUnit) || proposedUnit <= 0) return { ok: false, error: 'Informe um valor unitário válido.', saving: 0, savingPct: 0 }
@@ -75,6 +62,13 @@ export function checkProposal(baselineUnit: number, proposedUnit: number, quanti
   const savingPct = ((baselineUnit - proposedUnit) / baselineUnit) * 100
   if (savingPct < minSavingPct) return { ok: false, error: `O saving de ${savingPct.toFixed(1)}% é menor que o mínimo de ${minSavingPct}%.`, saving, savingPct }
   return { ok: true, saving, savingPct }
+}
+
+/** Ranking para a empresa: menor preço primeiro; empate, quem propôs antes. */
+export function rankProposals<T extends { unitPrice: number; updatedAt: Date | string }>(list: T[]): (T & { position: number })[] {
+  return [...list]
+    .sort((a, b) => a.unitPrice - b.unitPrice || new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime())
+    .map((p, i) => ({ ...p, position: i + 1 }))
 }
 
 /** Situação do prazo: atrasada, vence em até 3 dias, ou ok. */

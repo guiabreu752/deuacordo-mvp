@@ -88,7 +88,7 @@ export async function saveBadgeAdmin(input: { config: BadgeConfig; tiers: BadgeT
     if (!Number.isInteger(config.windowMonths) || config.windowMonths < 1 || config.windowMonths > 60) return { success: false, error: 'A janela deve ter entre 1 e 60 meses.' }
     if (!Number.isInteger(config.graceDays) || config.graceDays < 0 || config.graceDays > 365) return { success: false, error: 'A carência deve ter entre 0 e 365 dias.' }
     if (!pct(config.feeFloorPct) || !pct(config.platformMinTakePct)) return { success: false, error: 'Percentuais devem estar entre 0 e 100.' }
-    if (!Number.isInteger(config.claimHours) || config.claimHours < 1 || config.claimHours > 720) return { success: false, error: 'A exclusividade deve ter entre 1 e 720 horas.' }
+    if (!Number.isInteger(config.holdDays) || config.holdDays < 0 || config.holdDays > 180) return { success: false, error: 'A retenção da comissão deve ter entre 0 e 180 dias.' }
 
     for (const side of ['COMPANY', 'CLOSER'] as const) {
       const list = tiers.filter(t => t.side === side).sort((a, b) => a.level - b.level)
@@ -99,7 +99,8 @@ export async function saveBadgeAdmin(input: { config: BadgeConfig; tiers: BadgeT
         if (!money(t.minSaving) || !money(t.minClosedValue) || !money(t.minActivityValue)) return { success: false, error: 'Limites devem ser valores positivos.' }
         if (side === 'COMPANY' && !pct(t.feePct ?? NaN)) return { success: false, error: 'Informe o fee de cada nível da empresa (0 a 100).' }
         if (side === 'CLOSER' && !pct(t.closerSharePct ?? NaN)) return { success: false, error: 'Informe a parcela do closer de cada nível (0 a 100).' }
-        if (side === 'CLOSER' && (!Number.isInteger(t.maxActiveDeals ?? NaN) || (t.maxActiveDeals ?? 0) < 1)) return { success: false, error: 'Informe quantas mesas o closer de cada nível pode ter ao mesmo tempo.' }
+        if (side === 'CLOSER' && (!Number.isInteger(t.maxActiveDeals ?? NaN) || (t.maxActiveDeals ?? 0) < 1)) return { success: false, error: 'Informe quantas disputas o closer de cada nível pode ter ao mesmo tempo.' }
+        if (side === 'CLOSER' && !pct(t.advanceFeePct ?? NaN)) return { success: false, error: 'Informe a taxa de antecipação de cada nível do closer (0 a 100).' }
         if (prev && (t.minSaving < prev.minSaving || t.minClosedValue < prev.minClosedValue)) return { success: false, error: 'Os limites precisam crescer a cada nível.' }
         prev = t
       }
@@ -115,8 +116,8 @@ export async function saveBadgeAdmin(input: { config: BadgeConfig; tiers: BadgeT
       ...tiers.map(t =>
         prisma.badgeTier.upsert({
           where: { side_level: { side: t.side, level: t.level } },
-          update: { name: t.name.trim(), minSaving: t.minSaving, minClosedValue: t.minClosedValue, minActivityValue: t.minActivityValue, feePct: t.feePct ?? null, closerSharePct: t.closerSharePct ?? null, maxActiveDeals: t.maxActiveDeals ?? 3 },
-          create: { side: t.side, level: t.level, name: t.name.trim(), minSaving: t.minSaving, minClosedValue: t.minClosedValue, minActivityValue: t.minActivityValue, feePct: t.feePct ?? null, closerSharePct: t.closerSharePct ?? null, maxActiveDeals: t.maxActiveDeals ?? 3 },
+          update: { name: t.name.trim(), minSaving: t.minSaving, minClosedValue: t.minClosedValue, minActivityValue: t.minActivityValue, feePct: t.feePct ?? null, closerSharePct: t.closerSharePct ?? null, maxActiveDeals: t.maxActiveDeals ?? 3, advanceFeePct: t.advanceFeePct ?? null },
+          create: { side: t.side, level: t.level, name: t.name.trim(), minSaving: t.minSaving, minClosedValue: t.minClosedValue, minActivityValue: t.minActivityValue, feePct: t.feePct ?? null, closerSharePct: t.closerSharePct ?? null, maxActiveDeals: t.maxActiveDeals ?? 3, advanceFeePct: t.advanceFeePct ?? null },
         }),
       ),
     ])
@@ -147,7 +148,7 @@ export async function runBadgeRecalc(): Promise<{ success: boolean; summary?: st
   try {
     await requireAdmin()
     const r = await runDailyJobs()
-    return { success: true, summary: `${r.organizations} empresas e ${r.closers} closers verificados, ${r.changes} mudanças de badge, ${r.claimsExpired} reservas vencidas, ${r.deadlines} avisos de prazo.` }
+    return { success: true, summary: `${r.organizations} empresas e ${r.closers} closers verificados, ${r.changes} mudanças de badge, ${r.payoutsReleased} comissões liberadas, ${r.deadlines} avisos de prazo.` }
   } catch (e) {
     return { success: false, error: authErrorMessage(e, 'Erro ao recalcular.') }
   }
@@ -175,6 +176,10 @@ export async function getAdminOverview() {
       prisma.deal.groupBy({ by: ['status'], _count: { _all: true } }),
       prisma.dealFeeSnapshot.aggregate({ _sum: { feeValue: true, closerValue: true, platformValue: true, dealValue: true } }),
     ])
+    const [retido, antecip] = await Promise.all([
+      prisma.commissionPayout.aggregate({ where: { status: 'RETIDA' }, _sum: { amount: true } }),
+      prisma.commissionPayout.aggregate({ where: { status: { in: ['ANTECIPACAO_SOLICITADA', 'PAGA'] }, advanceFee: { not: null } }, _sum: { advanceFee: true } }),
+    ])
     const count = (s: string) => byStatus.find(b => b.status === s)?._count._all ?? 0
     return {
       success: true,
@@ -187,6 +192,8 @@ export async function getAdminOverview() {
         feeTotal: fees._sum.feeValue ?? 0,
         closers: fees._sum.closerValue ?? 0,
         plataforma: fees._sum.platformValue ?? 0,
+        retido: retido._sum.amount ?? 0,
+        taxasAntecipacao: antecip._sum.advanceFee ?? 0,
       },
     }
   } catch (e) {

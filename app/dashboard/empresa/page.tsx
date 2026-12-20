@@ -10,8 +10,8 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import type { User } from '@supabase/supabase-js'
 import {
-  getDealsByUser, createDeal, aprovarSaving, contraproporMesa, cancelarMesa,
-  publicarMesa, definirPrazo, registrarNota, getDealRounds, liberarMesa,
+  getDealsByUser, createDeal, contraproporMesa, cancelarMesa,
+  publicarMesa, definirPrazo, registrarNota, getDealRounds, getDealProposals, aprovarProposta,
 } from '@/app/actions/deals'
 import { BadgeMedal } from '@/app/components/BadgeCard'
 import { registerCompanyOnDemand, getCompanyData } from '@/app/actions/user'
@@ -398,7 +398,7 @@ const ROUND_LABEL: Record<string, string> = {
   CANCELADA: 'Mesa cancelada',
 }
 
-type Acao = 'contraproposta' | 'cancelar' | 'trocar' | null
+type Acao = 'contraproposta' | 'cancelar' | null
 
 function ModalDetalhes({ mesa, onClose, onChanged }: {
   mesa: any
@@ -546,34 +546,23 @@ function ModalDetalhes({ mesa, onClose, onChanged }: {
             </div>
           )}
 
-          {mesa.status === 'PENDING_APPROVAL' && acao !== 'contraproposta' && (
-            <div className="rounded-2xl bg-emerald-900 p-5 text-white">
-              <p className="text-base font-bold">Proposta pronta para aprovação</p>
-              <p className="mt-1 text-sm text-emerald-100">
-                Economia de <strong>{pctSaving}%</strong>. Total a pagar na plataforma: <strong>{brl(totalPagar)}</strong> (economia líquida de {brl(liquido)}).
-              </p>
-              <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-                <button
-                  type="button" disabled={ocupado} onClick={() => executar(() => aprovarSaving(mesa.id), true)}
-                  className="flex-1 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-emerald-900 transition hover:bg-emerald-50 disabled:opacity-60"
-                >
-                  {ocupado ? 'Confirmando…' : 'Aprovar saving'}
-                </button>
-                <button
-                  type="button" disabled={ocupado} onClick={() => { setAcao('contraproposta'); setErro('') }}
-                  className="flex-1 rounded-full bg-emerald-800 px-5 py-2.5 text-sm font-semibold text-white ring-1 ring-emerald-600 transition hover:bg-emerald-700"
-                >
-                  Contrapropor
-                </button>
-              </div>
-            </div>
+          {(mesa.status === 'PENDING_APPROVAL' || mesa.status === 'IN_NEGOTIATION') && acao !== 'contraproposta' && (
+            <PainelDisputa
+              dealId={mesa.id}
+              status={mesa.status}
+              baselineTotal={baselineTotal}
+              ocupado={ocupado}
+              onAprovar={(pid) => executar(() => aprovarProposta(mesa.id, pid), true)}
+              onRodada={() => { setAcao('contraproposta'); setErro('') }}
+            />
           )}
 
           {acao === 'contraproposta' && (
             <div className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-slate-300">
-              <p className="text-sm font-semibold text-slate-900">Contraproposta</p>
+              <p className="text-sm font-semibold text-slate-900">Pedir nova rodada a todos os negociadores</p>
+              <p className="text-xs text-slate-500">Cada um recebe o aviso e pode melhorar a própria proposta. Ninguém vê a proposta do outro.</p>
               <div>
-                <label className={labelCls}>Novo preço por unidade (opcional)</label>
+                <label className={labelCls}>Preço de referência por unidade (opcional, todos verão)</label>
                 <input value={preco} onChange={e => setPreco(e.target.value)} inputMode="decimal" placeholder={`Menor que ${brl(baselineUnit)}`} className={inputCls} />
               </div>
               <div>
@@ -583,7 +572,7 @@ function ModalDetalhes({ mesa, onClose, onChanged }: {
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setAcao(null)} className="rounded-full px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">Voltar</button>
                 <PrimaryButton disabled={ocupado} onClick={() => executar(() => contraproporMesa(mesa.id, { note: texto, counterUnitPrice: parsePreco() }))}>
-                  {ocupado ? 'Enviando…' : 'Enviar contraproposta'}
+                  {ocupado ? 'Enviando…' : 'Pedir nova rodada'}
                 </PrimaryButton>
               </div>
             </div>
@@ -602,41 +591,9 @@ function ModalDetalhes({ mesa, onClose, onChanged }: {
           )}
 
           {/* Histórico */}
-          {/* Negociador da mesa (Duplo-Cego: só o badge) */}
-          {mesa.status !== 'DRAFT' && (
-            <div className="rounded-2xl bg-slate-50 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold text-slate-500">Negociador</p>
-                  <div className="mt-1 flex items-center gap-2 text-sm font-semibold text-slate-900">
-                    {mesa.negociador === 'SEM_NEGOCIADOR' && <span>Aguardando um Closer assumir</span>}
-                    {mesa.negociador === 'RESERVA_VENCIDA' && <span className="text-amber-700">Exclusividade vencida: a mesa está livre para outro Closer</span>}
-                    {mesa.negociador === 'ATRIBUIDO' && (
-                      <>
-                        <span>Closer</span>
-                        {mesa.closerBadge && <BadgeMedal level={0} name={mesa.closerBadge} />}
-                        {mesa.status === 'IN_NEGOTIATION' && mesa.claimExpiresAt && (
-                          <span className="text-xs font-normal text-slate-500">exclusividade até {new Date(mesa.claimExpiresAt).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-                {mesa.status === 'IN_NEGOTIATION' && mesa.negociador !== 'SEM_NEGOCIADOR' && acao !== 'trocar' && (
-                  <button type="button" onClick={() => { setAcao('trocar'); setTexto(''); setErro('') }} className="text-sm font-semibold text-slate-600 hover:text-slate-900">
-                    Trocar negociador
-                  </button>
-                )}
-              </div>
-              {acao === 'trocar' && (
-                <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-                  <input value={texto} onChange={e => setTexto(e.target.value)} placeholder="Motivo (o Closer é avisado)" className={inputCls} />
-                  <button type="button" disabled={ocupado} onClick={() => executar(() => liberarMesa(mesa.id, texto))}
-                    className="rounded-full bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60">
-                    Devolver ao pool
-                  </button>
-                </div>
-              )}
+          {mesa.status === 'APPROVED' && mesa.closerBadge && (
+            <div className="flex items-center gap-2 rounded-2xl bg-slate-50 p-4 text-sm font-semibold text-slate-900">
+              Negociador vencedor <BadgeMedal level={0} name={mesa.closerBadge} />
             </div>
           )}
 
@@ -942,7 +899,7 @@ export default function DashboardEmpresaPage() {
               <div className="px-6 py-14 text-center">
                 <h3 className="text-lg font-bold text-slate-900">Nenhuma mesa ainda</h3>
                 <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
-                  Informe o produto e o preço que você paga hoje. Um Closer assume a negociação e você só paga sobre o saving.
+                  Informe o produto e o preço que você paga hoje. Negociadores disputam às cegas o melhor preço. Você escolhe a proposta e só paga um percentual do valor do acordo.
                 </p>
                 <div className="mt-5"><PrimaryButton onClick={() => setModalNova(true)}>Abrir a primeira mesa</PrimaryButton></div>
               </div>
@@ -982,6 +939,11 @@ export default function DashboardEmpresaPage() {
                         <div className="flex w-52 flex-wrap items-center gap-1.5">
                           <StatusPill status={mesa.status} />
                           <PrazoChip mesa={mesa} />
+                          {mesa.propostasAtivas > 0 && (
+                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-emerald-200">
+                              {mesa.propostasAtivas} {mesa.propostasAtivas === 1 ? 'proposta' : 'propostas'}
+                            </span>
+                          )}
                         </div>
                         <span className="hidden text-lg text-slate-300 sm:block" aria-hidden="true">›</span>
                       </button>
@@ -1004,5 +966,68 @@ export default function DashboardEmpresaPage() {
         />
       )}
     </AppShell>
+  )
+}
+
+// Ranking da disputa às cegas: a empresa vê todas as propostas (Closer só pelo badge) e escolhe uma.
+function PainelDisputa({ dealId, status, baselineTotal, ocupado, onAprovar, onRodada }: {
+  dealId: string; status: string; baselineTotal: number; ocupado: boolean
+  onAprovar: (proposalId: string) => void; onRodada: () => void
+}) {
+  type P = NonNullable<Awaited<ReturnType<typeof getDealProposals>>['data']>[number]
+  const [lista, setLista] = useState<P[] | null>(null)
+  const [erro, setErro] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    getDealProposals(dealId).then(r => {
+      if (!alive) return
+      if (r.success && r.data) setLista(r.data.filter(p => p.status === 'ATIVA'))
+      else setErro(r.error || 'Erro ao carregar propostas.')
+    })
+    return () => { alive = false }
+  }, [dealId, status])
+
+  if (erro) return <p className="text-sm text-red-600">{erro}</p>
+  if (!lista) return <div className="flex justify-center py-4"><Spinner /></div>
+  if (lista.length === 0) {
+    return (
+      <div className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
+        <b className="text-slate-900">Aguardando propostas.</b> A mesa está aberta para os negociadores, que disputam às cegas.
+      </div>
+    )
+  }
+  return (
+    <div className="rounded-2xl bg-white ring-1 ring-slate-200">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+        <p className="text-sm font-bold text-slate-900">{lista.length} {lista.length === 1 ? 'proposta' : 'propostas'} na disputa</p>
+        <button type="button" onClick={onRodada} disabled={ocupado} className="text-sm font-semibold text-emerald-700 hover:underline">Pedir nova rodada</button>
+      </div>
+      <ul className="divide-y divide-slate-100">
+        {lista.map(p => (
+          <li key={p.id} className={`px-4 py-4 ${p.position === 1 ? 'bg-emerald-50/60' : ''}`}>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                  <span className="text-slate-400">#{p.position}</span>
+                  {brl(p.unitPrice)} <span className="font-normal text-slate-500">por unidade</span>
+                  {p.closerBadge && <BadgeMedal level={0} name={p.closerBadge} />}
+                  {p.position === 1 && <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-bold text-white">Melhor preço</span>}
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  Economia de {p.savingPct.toFixed(1)}% · acordo {brl(p.dealValue)} + fee {p.feePct}% ({brl(p.feeValue)}) = <b className="text-slate-800">{brl(p.totalToPay)}</b>
+                  {' '}· você pagava {brl(baselineTotal)} · economia líquida <b className={p.netValue >= 0 ? 'text-emerald-700' : 'text-red-700'}>{brl(p.netValue)}</b>
+                </p>
+                {p.note && <p className="mt-1 text-xs text-slate-600">Condições: {p.note}</p>}
+              </div>
+              <button type="button" disabled={ocupado || p.netValue < 0} onClick={() => { if (confirm(`Escolher a proposta de ${brl(p.unitPrice)} por unidade? As outras serão encerradas.`)) onAprovar(p.id) }}
+                className="rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+                Escolher esta
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
