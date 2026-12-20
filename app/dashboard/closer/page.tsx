@@ -30,6 +30,8 @@ const brl = (n: number) =>
 
 const calcFee      = (saving: number) => saving * 0.20
 const calcComissao = (saving: number) => saving * 0.20 * 0.70
+// Mesa aprovada tem fee congelado (snapshot); as demais usam a estimativa da regra vigente.
+const comissaoDe = (m: any) => (m?.feeSnapshot ? m.feeSnapshot.closerValue : calcComissao(m?.savingValue ?? 0))
 
 function statusCfg(s: string) {
   const m: Record<string, { bg: string; color: string }> = {
@@ -247,7 +249,7 @@ function ModalDetalhes({ mesa, onClose, onEnviarProposta }: {
   const saving     = mesa.savingValue ?? 0
   const targetUnit = mesa.targetValue ?? 0
   const targetTotal = targetUnit * qty
-  const comissao   = calcComissao(saving)
+  const comissao   = comissaoDe(mesa)
   const pctSaving  = targetTotal > 0 ? ((saving / targetTotal) * 100).toFixed(1) : '0'
   const podeEnviar = mesa.status === 'IN_NEGOTIATION'
 
@@ -286,6 +288,7 @@ function ModalDetalhes({ mesa, onClose, onEnviarProposta }: {
             
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', fontSize: 12 }}>
               <div><span style={{ color: MUTED }}>Segmento:</span> <strong style={{ color: NAVY }}>{org.segmentoEmpresa || 'Comércio'}</strong></div>
+              {mesa.companyBadge && <div><span style={{ color: MUTED }}>Badge da empresa:</span> <strong style={{ color: NAVY }}>◆ {mesa.companyBadge}</strong></div>}
               <div><span style={{ color: MUTED }}>Faturamento/Ano:</span> <strong style={{ color: NAVY }}>{org.faturamentoAnual || 'Confidencial'}</strong></div>
               <div><span style={{ color: MUTED }}>Compras/Ano:</span> <strong style={{ color: NAVY }}>{org.gastoComprasAno || 'Confidencial'}</strong></div>
               <div><span style={{ color: MUTED }}>Mercado:</span> <strong style={{ color: NAVY }}>{org.escopoMercado || 'Nacional'}</strong></div>
@@ -405,8 +408,8 @@ export default function DashboardCloserPage() {
     }
   }
 
-  const totalComissoes     = mesas.reduce((s, m) => s + calcComissao(m.savingValue ?? 0), 0)
-  const comissoesLiberadas = mesas.filter(m => m.status === 'APPROVED').reduce((s, m) => s + calcComissao(m.savingValue ?? 0), 0)
+  const totalComissoes     = mesas.reduce((s, m) => s + comissaoDe(m), 0)
+  const comissoesLiberadas = mesas.filter(m => m.status === 'APPROVED').reduce((s, m) => s + comissaoDe(m), 0)
   const mesasAtivas        = mesas.filter(m => m.status === 'IN_NEGOTIATION').length
   const mesasPendentes     = mesas.filter(m => m.status === 'PENDING_APPROVAL').length
   const mesasConc          = mesas.filter(m => m.status === 'APPROVED').length
@@ -605,7 +608,7 @@ export default function DashboardCloserPage() {
             {mesasFiltradas.map((mesa, i) => {
               const qty        = mesa.quantity || 1
               const targetUnit = mesa.targetValue ?? 0
-              const comissao   = calcComissao(mesa.savingValue ?? 0)
+              const comissao   = comissaoDe(mesa)
               const podeEnviar = mesa.status === 'IN_NEGOTIATION'
               const org        = mesa.organization || {}
 
@@ -638,6 +641,11 @@ export default function DashboardCloserPage() {
                     <span style={{ fontSize: 11, background: '#F1F5F9', color: NAVY, fontWeight: 700, padding: '3px 8px', borderRadius: 6, display: 'inline-block' }}>
                       🏢 {org.segmentoEmpresa || 'Empresa B2B'}
                     </span>
+                    {mesa.companyBadge && (
+                      <span style={{ fontSize: 11, background: '#ECFDF5', color: '#047857', fontWeight: 700, padding: '3px 8px', borderRadius: 6, display: 'inline-block', marginLeft: 6 }}>
+                        ◆ {mesa.companyBadge}
+                      </span>
+                    )}
                   </div>
 
                   <span style={{ fontSize: 12, fontWeight: 700, color: NAVY }}>

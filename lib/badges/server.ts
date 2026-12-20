@@ -178,3 +178,73 @@ export async function recalcAllBadges(now = new Date()) {
   for (const id of closerIds) if ((await recalcBadge('CLOSER', id, now)).type !== 'NONE') changes++
   return { organizations: orgIds.length, closers: closerIds.length, changes }
 }
+
+// ---------- Leitura para as telas ----------
+
+export interface BadgeOverview {
+  side: BadgeSide
+  level: number
+  name: string
+  nextName: string | null
+  metric: 'SAVING' | 'CLOSED_VALUE'
+  windowMonths: number
+  value: number
+  nextThreshold: number | null
+  remaining: number | null
+  activity: number
+  activityRequired: number
+  graceEndsAt: string | null
+  shortfall: { metric: number; activity: number } | null
+  rewardPct: number          // COMPANY: fee sobre o saving; CLOSER: parcela do closer
+  maxLevel: number
+  maxLevelName: string
+  maxLevelYear: number | null
+  ladder: { level: number; name: string; threshold: number; rewardPct: number }[]
+  history: { id: string; date: string; fromName: string | null; toName: string; reason: string; metricValue: number }[]
+}
+
+export async function buildOverview(side: BadgeSide, subjectId: string, now = new Date()): Promise<BadgeOverview> {
+  const { config, tiers } = await loadBadgeSettings()
+  const sideTiers = tiersOf(tiers, side).sort((a, b) => a.level - b.level)
+  const badge = await ensureBadge(side, subjectId, now, config.metric)
+  const totals = windowTotals(await approvedDealsOf(side, subjectId), now, config.windowMonths)
+  const value = metricValue(totals, config.metric)
+  const cur = tierAt(tiers, side, badge.level)
+  const next = sideTiers.find(t => t.level > badge.level) ?? null
+  const thr = (t: BadgeTier) => (config.metric === 'SAVING' ? t.minSaving : t.minClosedValue)
+  const reward = (t: BadgeTier) => (side === 'COMPANY' ? Math.max(t.feePct ?? 0, config.feeFloorPct) : t.closerSharePct ?? 0)
+  const where = side === 'COMPANY' ? { organizationId: subjectId } : { userId: subjectId }
+  const hist = await prisma.badgeHistory.findMany({ where, orderBy: { createdAt: 'desc' }, take: 50 })
+  const graceEnds = badge.graceStartedAt ? new Date(badge.graceStartedAt.getTime() + config.graceDays * 86_400_000) : null
+  const shortfall = badge.graceStartedAt
+    ? { metric: Math.max(0, thr(cur) - value), activity: Math.max(0, cur.minActivityValue - totals.closedValue) }
+    : null
+  return {
+    side,
+    level: badge.level,
+    name: cur.name,
+    nextName: next?.name ?? null,
+    metric: config.metric,
+    windowMonths: config.windowMonths,
+    value,
+    nextThreshold: next ? thr(next) : null,
+    remaining: next ? Math.max(0, thr(next) - value) : null,
+    activity: totals.closedValue,
+    activityRequired: cur.minActivityValue,
+    graceEndsAt: graceEnds ? graceEnds.toISOString() : null,
+    shortfall,
+    rewardPct: reward(cur),
+    maxLevel: badge.maxLevel,
+    maxLevelName: tierAt(tiers, side, badge.maxLevel).name,
+    maxLevelYear: badge.maxLevelAt ? badge.maxLevelAt.getFullYear() : null,
+    ladder: sideTiers.map(t => ({ level: t.level, name: t.name, threshold: thr(t), rewardPct: reward(t) })),
+    history: hist.map(h => ({
+      id: h.id,
+      date: h.createdAt.toISOString(),
+      fromName: h.fromLevel ? tierAt(tiers, side, h.fromLevel).name : null,
+      toName: tierAt(tiers, side, h.toLevel).name,
+      reason: h.reason,
+      metricValue: h.metricValue,
+    })),
+  }
+}

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { processAndPublishArticle } from '@/app/actions/pulse-curator'
 import { createAffiliateProduct, getAllAffiliateProductsAdmin, toggleAffiliateProductActive, deleteAffiliateProduct } from '@/app/actions/academy'
 import { logoutAdmin } from '@/app/actions/admin-auth'
@@ -103,6 +104,9 @@ export default function AdminUnifiedDashboard() {
               Gerenciador Central de Conteúdo
             </h1>
           </div>
+          <Link href="/dashboard/admin/badges" className="text-xs font-bold bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 px-4 py-2 rounded-xl transition-colors">
+            ◆ Badges
+          </Link>
           <button
             onClick={handleLogout}
             className="text-xs font-bold bg-red-50 text-red-700 hover:bg-red-100 border border-red-200 px-4 py-2 rounded-xl transition-colors"
