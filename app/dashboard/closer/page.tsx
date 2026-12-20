@@ -142,6 +142,7 @@ export default function CloserCockpitPage() {
               const base = m.targetValue ?? 0
               const alvo = m.currentValue && m.currentValue < base ? m.currentValue : null
               const restante = tempoRestante(m.claimExpiresAt)
+              const noAlvo = m.status === 'IN_NEGOTIATION' && alvo ? (base - alvo) * qty * (m.fee.feePct / 100) * (m.fee.closerSharePct / 100) : 0
               return (
                 <article key={m.id} className="rounded-3xl bg-white p-5 ring-1 ring-slate-200 sm:p-6">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -158,9 +159,11 @@ export default function CloserCockpitPage() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <p className="text-[11px] text-slate-400">{m.fee.frozen ? 'Sua comissão' : 'Sua parte do fee'}</p>
+                      <p className="text-[11px] text-slate-400">
+                        {m.fee.frozen ? 'Sua comissão' : m.status === 'PENDING_APPROVAL' ? 'Comissão estimada' : noAlvo > 0 ? 'Comissão se fechar no alvo' : 'Sua parte do fee'}
+                      </p>
                       <p className="text-lg font-bold text-emerald-700">
-                        {m.fee.closerValue > 0 ? brl(m.fee.closerValue) : `${m.fee.closerSharePct}%`}
+                        {m.fee.closerValue > 0 ? brl(m.fee.closerValue) : noAlvo > 0 ? brl(noAlvo) : `${m.fee.closerSharePct}%`}
                       </p>
                       <p className="text-[11px] text-slate-400">fee de {m.fee.feePct}% sobre o saving</p>
                     </div>

@@ -261,6 +261,7 @@ export interface FeeView {
 
 type FeeInput = {
   id: string
+  status?: string
   organizationId: string
   closerId: string | null
   savingValue: number | null
@@ -285,7 +286,9 @@ export async function feeViews(deals: FeeInput[], orgModules: Map<string, string
   const closerLevel = new Map(closerBadges.map(b => [b.userId!, b.level]))
 
   for (const d of deals) {
-    const saving = Math.max(0, d.savingValue ?? 0)
+    // Saving só existe com proposta na mesa; antes disso o valor gravado não vale.
+    const temProposta = !d.status || d.status === 'PENDING_APPROVAL' || d.status === 'APPROVED' || d.status === 'COMPLETED'
+    const saving = temProposta ? Math.max(0, d.savingValue ?? 0) : 0
     if (d.feeSnapshot) {
       const s = d.feeSnapshot
       out.set(d.id, { feePct: s.feePct, feeValue: s.feeValue, closerSharePct: s.closerSharePct, closerValue: s.closerValue, netValue: s.savingValue - s.feeValue, frozen: true, companyBadge: s.companyBadge, closerBadge: s.closerBadge })
