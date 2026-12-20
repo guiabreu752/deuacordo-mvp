@@ -267,6 +267,7 @@ model BadgeConfig {
   platformMinTakePct Float       @default(0.35)
   claimHours         Int         @default(72)
   holdDays           Int         @default(45) // dias que a comissão fica retida após a aprovação
+  targetVisibleFromLevel Int     @default(3)  // closers a partir deste nível veem o alvo da empresa (badge premium)
   updatedAt          DateTime    @updatedAt
 
   @@map("badge_config")

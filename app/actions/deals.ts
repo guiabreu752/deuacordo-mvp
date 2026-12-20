@@ -196,6 +196,11 @@ export async function getAllDeals() {
       return tiers.find(t => t.side === 'COMPANY' && t.level === lvl)?.name ?? null
     }
     const cap = await closerCapacity(user.id)
+    // Badge premium: closer a partir do nível configurado vê o alvo da empresa nas mesas em disputa.
+    const { config } = await loadBadgeSettings()
+    const meuNivel = (await prisma.userBadge.findUnique({ where: { userId: user.id }, select: { level: true } }))?.level ?? 1
+    const veAlvo = meuNivel >= config.targetVisibleFromLevel
+    const premiumNome = tiers.find(t => t.side === 'CLOSER' && t.level === config.targetVisibleFromLevel)?.name ?? 'premium'
     const data = deals.map(d => {
       const { enabledModules, ...perfil } = d.organization
       const mine = d.proposals[0] ?? null
@@ -208,12 +213,13 @@ export async function getAllDeals() {
         organization: perfil,
         companyBadge: isBadgesEnabled(enabledModules) ? badgeName(d.organizationId) : null,
         minhaProposta: mine,
+        alvo: veAlvo && (d.status === DealStatus.IN_NEGOTIATION || d.status === DealStatus.PENDING_APPROVAL) && d.currentValue && d.currentValue < (d.targetValue ?? 0) ? d.currentValue : null,
         resultado: !mine ? 'SEM_PROPOSTA' : mine.status === 'VENCEDORA' ? 'VENCEU' : encerrada && mine.status !== 'RETIRADA' ? 'NAO_ESCOLHIDA' : mine.status,
         fee: { basis: fee.basis, dealValue: fee.dealValue, feePct: fee.feePct, feeValue: fee.feeValue, closerSharePct: fee.closerSharePct, closerValue: fee.closerValue, frozen: fee.frozen },
       }
     })
     const ativas = data.filter(d => d.minhaProposta?.status === 'ATIVA' && (d.status === 'IN_NEGOTIATION' || d.status === 'PENDING_APPROVAL')).length
-    return { success: true, data, capacity: { max: cap.max, used: ativas, tierName: cap.tierName } }
+    return { success: true, data, capacity: { max: cap.max, used: ativas, tierName: cap.tierName }, alvo: { visivel: veAlvo, aPartirDe: premiumNome } }
   } catch (error) {
     console.error('Erro ao buscar todas as negociações:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao carregar mesas ativas.') }

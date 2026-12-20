@@ -104,6 +104,9 @@ export default function AdminBadgesPage() {
           <label className="text-xs font-semibold text-slate-600">Piso do fee (% do valor do acordo)
             <input className={`${input} mt-1`} inputMode="decimal" value={Number.isNaN(cfg.feeFloorPct) ? '' : cfg.feeFloorPct} onChange={e => setCfg({ feeFloorPct: num(e.target.value) })} />
           </label>
+          <label className="text-xs font-semibold text-slate-600">Closer vê o alvo da empresa a partir do nível (badge premium)
+            <input className={`${input} mt-1`} inputMode="numeric" value={Number.isNaN(cfg.targetVisibleFromLevel) ? '' : cfg.targetVisibleFromLevel} onChange={e => setCfg({ targetVisibleFromLevel: num(e.target.value) })} />
+          </label>
           <label className="text-xs font-semibold text-slate-600">Retenção da comissão do Closer (dias)
             <input className={`${input} mt-1`} inputMode="numeric" value={Number.isNaN(cfg.holdDays) ? '' : cfg.holdDays} onChange={e => setCfg({ holdDays: num(e.target.value) })} />
           </label>

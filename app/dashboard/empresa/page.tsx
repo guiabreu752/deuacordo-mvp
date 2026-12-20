@@ -249,7 +249,7 @@ function ModalNovaMesa({ onClose, onSalvar, salvando }: {
                     onChange={e => set('baseline')(e.target.value)} className={inputCls} />
                 </div>
                 <div>
-                  <label className={labelCls}>Preço alvo (R$/un)</label>
+                  <label className={labelCls}>Preço alvo (R$/un) <span className="font-normal text-slate-400">· visível só para Closers premium</span></label>
                   <input value={form.preco_alvo} placeholder="Ex: 2,80" inputMode="decimal"
                     onChange={e => set('preco_alvo')(e.target.value)} className={inputCls} />
                 </div>
@@ -1001,7 +1001,14 @@ function PainelDisputa({ dealId, status, baselineTotal, ocupado, onAprovar, onRo
     <div className="rounded-2xl bg-white ring-1 ring-slate-200">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
         <p className="text-sm font-bold text-slate-900">{lista.length} {lista.length === 1 ? 'proposta' : 'propostas'} na disputa</p>
-        <button type="button" onClick={onRodada} disabled={ocupado} className="text-sm font-semibold text-emerald-700 hover:underline">Pedir nova rodada</button>
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={onRodada} disabled={ocupado} className="text-sm font-semibold text-emerald-700 hover:underline">Pedir nova rodada</button>
+          <button type="button" disabled={ocupado || lista[0].netValue < 0}
+            onClick={() => { if (confirm(`Encerrar a disputa agora com a melhor proposta (${brl(lista[0].unitPrice)} por unidade)? As outras serão encerradas.`)) onAprovar(lista[0].id) }}
+            className="rounded-full bg-emerald-700 px-4 py-1.5 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+            Encerrar com a melhor
+          </button>
+        </div>
       </div>
       <ul className="divide-y divide-slate-100">
         {lista.map(p => (

@@ -44,6 +44,7 @@ export default function CloserCockpitPage() {
   const [user, setUser] = useState<User | null>(null)
   const [mesas, setMesas] = useState<Mesa[]>([])
   const [cap, setCap] = useState<Capacity | null>(null)
+  const [alvoInfo, setAlvoInfo] = useState<{ visivel: boolean; aPartirDe: string } | null>(null)
   const [wallet, setWallet] = useState<Wallet | null>(null)
   const [loading, setLoading] = useState(true)
   const [aviso, setAviso] = useState<{ ok: boolean; text: string } | null>(null)
@@ -56,7 +57,7 @@ export default function CloserCockpitPage() {
 
   const carregar = useCallback(async () => {
     const [res, w] = await Promise.all([getAllDeals(), getMyWallet()])
-    if (res.success && res.data) { setMesas(res.data); setCap(res.capacity ?? null) }
+    if (res.success && res.data) { setMesas(res.data); setCap(res.capacity ?? null); setAlvoInfo(res.alvo ?? null) }
     else setAviso({ ok: false, text: res.error || 'Erro ao carregar as mesas.' })
     setWallet(w)
   }, [])
@@ -120,7 +121,7 @@ export default function CloserCockpitPage() {
 
           <div className="rounded-2xl bg-slate-900 px-5 py-4 text-sm text-slate-200">
             <b className="text-white">Disputa às cegas.</b> Outros negociadores podem estar propondo na mesma mesa. Você não vê as propostas deles
-            nem o alvo da empresa. Ofereça o seu melhor preço: a empresa escolhe uma proposta e você pode melhorar a sua até a decisão.
+            {alvoInfo?.visivel ? 'Seu badge premium mostra o alvo da empresa.' : `O alvo da empresa aparece a partir do badge ${alvoInfo?.aPartirDe ?? 'premium'}.`} Ofereça o seu melhor preço: a empresa pode encerrar a disputa a qualquer momento com a melhor proposta.
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -172,9 +173,17 @@ export default function CloserCockpitPage() {
                       </div>
                     </div>
 
-                    <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                    <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
                       <div><dt className="text-[11px] text-slate-400">Quantidade</dt><dd className="font-semibold text-slate-800">{qty.toLocaleString('pt-BR')}</dd></div>
                       <div><dt className="text-[11px] text-slate-400">Preço pago hoje</dt><dd className="font-semibold text-slate-800">{brl(m.targetValue ?? 0)}</dd></div>
+                      <div>
+                        <dt className="text-[11px] text-slate-400">Alvo da empresa</dt>
+                        <dd className="font-semibold text-slate-800">
+                          {m.alvo ? brl(m.alvo) : alvoInfo && !alvoInfo.visivel && aberta(m)
+                            ? <span className="text-xs font-semibold text-slate-400" title={`Visível a partir do badge ${alvoInfo.aPartirDe}`}>🔒 Badge {alvoInfo.aPartirDe}+</span>
+                            : '—'}
+                        </dd>
+                      </div>
                       <div><dt className="text-[11px] text-slate-400">Sua proposta</dt><dd className="font-semibold text-slate-800">{m.minhaProposta && m.minhaProposta.status !== 'RETIRADA' ? brl(m.minhaProposta.unitPrice) : '—'}</dd></div>
                       <div><dt className="text-[11px] text-slate-400">Prazo da empresa</dt><dd className="font-semibold text-slate-800">{m.dueDate ? dataBr(m.dueDate) : 'Sem prazo'}</dd></div>
                     </dl>
