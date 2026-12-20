@@ -6,6 +6,7 @@ import { evaluateBadge, metricValue, windowTotals } from './engine'
 import { badgeFee, dealValueOf, legacyFee } from './fees'
 import { buildSnapshot } from './snapshot'
 import { notify } from '@/lib/notifications'
+import { releaseDate } from '@/lib/payouts'
 import type { ApprovedDeal, BadgeConfig, BadgeSide, BadgeTier } from './types'
 
 export const BADGES_MODULE = 'badges'
@@ -21,10 +22,10 @@ export async function loadBadgeSettings(): Promise<{ config: BadgeConfig; tiers:
     prisma.badgeTier.findMany({ orderBy: [{ side: 'asc' }, { level: 'asc' }] }),
   ])
   const config: BadgeConfig = cfg
-    ? { metric: cfg.metric, windowMonths: cfg.windowMonths, graceDays: cfg.graceDays, feeFloorPct: cfg.feeFloorPct, platformMinTakePct: cfg.platformMinTakePct, claimHours: cfg.claimHours }
+    ? { metric: cfg.metric, windowMonths: cfg.windowMonths, graceDays: cfg.graceDays, feeFloorPct: cfg.feeFloorPct, platformMinTakePct: cfg.platformMinTakePct, claimHours: cfg.claimHours, holdDays: cfg.holdDays }
     : DEFAULT_CONFIG
   const tiers: BadgeTier[] = rows.length
-    ? rows.map(r => ({ side: r.side, level: r.level, name: r.name, minSaving: r.minSaving, minClosedValue: r.minClosedValue, minActivityValue: r.minActivityValue, feePct: r.feePct, closerSharePct: r.closerSharePct, maxActiveDeals: r.maxActiveDeals }))
+    ? rows.map(r => ({ side: r.side, level: r.level, name: r.name, minSaving: r.minSaving, minClosedValue: r.minClosedValue, minActivityValue: r.minActivityValue, feePct: r.feePct, closerSharePct: r.closerSharePct, maxActiveDeals: r.maxActiveDeals, advanceFeePct: r.advanceFeePct }))
     : DEFAULT_TIERS
   return { config, tiers }
 }
@@ -157,6 +158,17 @@ export async function freezeFeeAndRecalc(dealId: string) {
       await prisma.dealFeeSnapshot.create({ data: { dealId, ...snap } })
       if (calc.fee.marginAdjusted && calc.fee.log) {
         await prisma.dealRound.create({ data: { dealId, kind: 'NOTA', authorRole: 'SISTEMA', note: calc.fee.log } })
+      }
+    }
+    // Comissão do vencedor entra retida na carteira (holdDays após a aprovação).
+    const frozen = await prisma.dealFeeSnapshot.findUnique({ where: { dealId } })
+    if (deal.closerId && frozen && frozen.closerValue > 0) {
+      const { config } = await loadBadgeSettings()
+      const exists = await prisma.commissionPayout.findUnique({ where: { dealId } })
+      if (!exists) {
+        await prisma.commissionPayout.create({
+          data: { dealId, closerId: deal.closerId, amount: frozen.closerValue, availableAt: releaseDate(deal.approvedAt ?? new Date(), config.holdDays) },
+        })
       }
     }
     if (isBadgesEnabled(deal.organization.enabledModules)) {

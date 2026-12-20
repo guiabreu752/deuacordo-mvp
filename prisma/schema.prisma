@@ -74,6 +74,8 @@ model User {
   organizations UsersOnOrganizations[]
   createdDeals  Deal[]                 @relation("CreatedDeals")
   closedDeals   Deal[]                 @relation("ClosedDeals")
+  proposals     DealProposal[]
+  payouts       CommissionPayout[]
   badge         UserBadge?
   badgeHistory  BadgeHistory[]
   notifications Notification[]
@@ -120,6 +122,8 @@ model Deal {
   closedReason    String?
 
   rounds DealRound[]
+  proposals DealProposal[]
+  payout    CommissionPayout?
 
   // Closer que assumiu a mesa (primeira proposta enviada). Nunca exposto à empresa como identidade, só o badge.
   closerId String?
@@ -262,6 +266,7 @@ model BadgeConfig {
   feeFloorPct        Float       @default(1.5)
   platformMinTakePct Float       @default(0.35)
   claimHours         Int         @default(72)
+  holdDays           Int         @default(45) // dias que a comissão fica retida após a aprovação
   updatedAt          DateTime    @updatedAt
 
   @@map("badge_config")
@@ -278,7 +283,8 @@ model BadgeTier {
   minActivityValue Float     @default(0)
   feePct           Float?    // lado COMPANY: fee em % do valor do acordo
   closerSharePct   Float?    // lado CLOSER: parcela do closer no fee
-  maxActiveDeals   Int       @default(3) // lado CLOSER: mesas que pode ter reservadas ao mesmo tempo
+  maxActiveDeals   Int       @default(3) // lado CLOSER: disputas abertas ao mesmo tempo
+  advanceFeePct    Float?    // lado CLOSER: taxa para antecipar a comissão retida (proporcional aos dias que faltam)
 
   @@unique([side, level])
   @@map("badge_tiers")
@@ -358,4 +364,49 @@ model Notification {
 
   @@index([userId, createdAt])
   @@map("notifications")
+}
+
+// --------------------------------------
+// DISPUTA ÀS CEGAS: uma proposta por Closer em cada mesa. Closers não veem as propostas uns dos outros.
+// --------------------------------------
+model DealProposal {
+  id        String   @id @default(cuid())
+  dealId    String
+  deal      Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  closerId  String
+  closer    User     @relation(fields: [closerId], references: [id], onDelete: Cascade)
+  unitPrice Float
+  note      String?
+  status    String   @default("ATIVA") // ATIVA | VENCEDORA | NAO_ESCOLHIDA | RETIRADA
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([dealId, closerId])
+  @@index([closerId, status])
+  @@map("deal_proposals")
+}
+
+// --------------------------------------
+// CARTEIRA DO CLOSER: comissão retida por holdDays após a aprovação, com antecipação paga.
+// --------------------------------------
+model CommissionPayout {
+  id             String    @id @default(cuid())
+  dealId         String    @unique
+  deal           Deal      @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  closerId       String
+  closer         User      @relation(fields: [closerId], references: [id], onDelete: Cascade)
+  amount         Float                // comissão bruta (do snapshot)
+  availableAt    DateTime             // fim da retenção
+  status         String    @default("RETIDA") // RETIDA | ANTECIPACAO_SOLICITADA | DISPONIVEL | PAGA
+  advanceFeePct  Float?               // taxa efetiva aplicada na antecipação
+  advanceFee     Float?
+  netAmount      Float?               // valor a pagar ao closer
+  requestedAt    DateTime?
+  paidAt         DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([closerId, status])
+  @@index([status, availableAt])
+  @@map("commission_payouts")
 }

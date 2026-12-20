@@ -10,17 +10,18 @@ const num = (v: string) => (v === '' ? NaN : Number(v.replace(',', '.')))
 
 function TierTable({ side, tiers, onChange }: { side: 'COMPANY' | 'CLOSER'; tiers: BadgeTier[]; onChange: (t: BadgeTier) => void }) {
   const rows = tiers.filter(t => t.side === side).sort((a, b) => a.level - b.level)
-  const field = (t: BadgeTier, k: 'minSaving' | 'minClosedValue' | 'minActivityValue' | 'feePct' | 'closerSharePct' | 'maxActiveDeals') => (
+  const field = (t: BadgeTier, k: 'minSaving' | 'minClosedValue' | 'minActivityValue' | 'feePct' | 'closerSharePct' | 'maxActiveDeals' | 'advanceFeePct') => (
     <input className={input} inputMode="decimal" value={Number.isNaN(t[k] as number) ? '' : String(t[k] ?? '')} onChange={e => onChange({ ...t, [k]: num(e.target.value) })} />
   )
   return (
     <div className="overflow-x-auto rounded-2xl ring-1 ring-slate-200">
-      <table className="w-full min-w-[720px] text-left text-sm">
+      <table className="w-full min-w-[860px] text-left text-sm">
         <thead className="bg-slate-50 text-xs font-semibold text-slate-500">
           <tr>
             <th className="p-3">Nível</th><th className="p-3">Nome</th><th className="p-3">Saving mínimo (R$)</th><th className="p-3">Valor fechado mínimo (R$)</th><th className="p-3">Atividade mínima (R$)</th>
             <th className="p-3">{side === 'COMPANY' ? 'Fee sobre o valor do acordo (%)' : 'Parte do closer no fee (%)'}</th>
-            {side === 'CLOSER' && <th className="p-3">Mesas simultâneas</th>}
+            {side === 'CLOSER' && <th className="p-3">Disputas simultâneas</th>}
+            {side === 'CLOSER' && <th className="p-3">Taxa de antecipação (%)</th>}
           </tr>
         </thead>
         <tbody>
@@ -33,6 +34,7 @@ function TierTable({ side, tiers, onChange }: { side: 'COMPANY' | 'CLOSER'; tier
               <td className="p-3">{field(t, 'minActivityValue')}</td>
               <td className="p-3">{side === 'COMPANY' ? field(t, 'feePct') : field(t, 'closerSharePct')}</td>
               {side === 'CLOSER' && <td className="p-3">{field(t, 'maxActiveDeals')}</td>}
+              {side === 'CLOSER' && <td className="p-3">{field(t, 'advanceFeePct')}</td>}
             </tr>
           ))}
         </tbody>
@@ -102,8 +104,8 @@ export default function AdminBadgesPage() {
           <label className="text-xs font-semibold text-slate-600">Piso do fee (% do valor do acordo)
             <input className={`${input} mt-1`} inputMode="decimal" value={Number.isNaN(cfg.feeFloorPct) ? '' : cfg.feeFloorPct} onChange={e => setCfg({ feeFloorPct: num(e.target.value) })} />
           </label>
-          <label className="text-xs font-semibold text-slate-600">Exclusividade do Closer ao assumir (horas)
-            <input className={`${input} mt-1`} inputMode="numeric" value={Number.isNaN(cfg.claimHours) ? '' : cfg.claimHours} onChange={e => setCfg({ claimHours: num(e.target.value) })} />
+          <label className="text-xs font-semibold text-slate-600">Retenção da comissão do Closer (dias)
+            <input className={`${input} mt-1`} inputMode="numeric" value={Number.isNaN(cfg.holdDays) ? '' : cfg.holdDays} onChange={e => setCfg({ holdDays: num(e.target.value) })} />
           </label>
           <label className="text-xs font-semibold text-slate-600">Margem mínima da plataforma (% do valor do acordo)
             <input className={`${input} mt-1`} inputMode="decimal" value={Number.isNaN(cfg.platformMinTakePct) ? '' : cfg.platformMinTakePct} onChange={e => setCfg({ platformMinTakePct: num(e.target.value) })} />

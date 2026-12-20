@@ -7,7 +7,8 @@ export interface BadgeConfig {
   graceDays: number
   feeFloorPct: number          // piso do fee da empresa (0-100)
   platformMinTakePct: number   // % mínimo do saving que a plataforma retém (0-100)
-  claimHours: number           // horas de exclusividade quando o closer assume a mesa
+  claimHours: number           // (legado) horas de exclusividade
+  holdDays: number             // dias de retenção da comissão
 }
 
 export interface BadgeTier {
@@ -19,7 +20,8 @@ export interface BadgeTier {
   minActivityValue: number
   feePct?: number | null       // COMPANY
   closerSharePct?: number | null // CLOSER
-  maxActiveDeals?: number        // CLOSER: mesas reservadas ao mesmo tempo
+  maxActiveDeals?: number        // CLOSER: disputas abertas ao mesmo tempo
+  advanceFeePct?: number | null  // CLOSER: taxa de antecipação (para os dias de retenção completos)
 }
 
 /** Mesa APPROVED já auditada, usada no cálculo da janela. */
