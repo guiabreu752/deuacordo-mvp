@@ -9,6 +9,7 @@ export interface BadgeConfig {
   platformMinTakePct: number   // % mínimo do saving que a plataforma retém (0-100)
   claimHours: number           // (legado) horas de exclusividade
   holdDays: number             // dias de retenção da comissão
+  targetVisibleFromLevel: number // closers a partir deste nível veem o alvo da empresa
 }
 
 export interface BadgeTier {

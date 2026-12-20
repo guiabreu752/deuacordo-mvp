@@ -22,7 +22,7 @@ export async function loadBadgeSettings(): Promise<{ config: BadgeConfig; tiers:
     prisma.badgeTier.findMany({ orderBy: [{ side: 'asc' }, { level: 'asc' }] }),
   ])
   const config: BadgeConfig = cfg
-    ? { metric: cfg.metric, windowMonths: cfg.windowMonths, graceDays: cfg.graceDays, feeFloorPct: cfg.feeFloorPct, platformMinTakePct: cfg.platformMinTakePct, claimHours: cfg.claimHours, holdDays: cfg.holdDays }
+    ? { metric: cfg.metric, windowMonths: cfg.windowMonths, graceDays: cfg.graceDays, feeFloorPct: cfg.feeFloorPct, platformMinTakePct: cfg.platformMinTakePct, claimHours: cfg.claimHours, holdDays: cfg.holdDays, targetVisibleFromLevel: cfg.targetVisibleFromLevel }
     : DEFAULT_CONFIG
   const tiers: BadgeTier[] = rows.length
     ? rows.map(r => ({ side: r.side, level: r.level, name: r.name, minSaving: r.minSaving, minClosedValue: r.minClosedValue, minActivityValue: r.minActivityValue, feePct: r.feePct, closerSharePct: r.closerSharePct, maxActiveDeals: r.maxActiveDeals, advanceFeePct: r.advanceFeePct }))

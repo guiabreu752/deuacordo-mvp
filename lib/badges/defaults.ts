@@ -9,6 +9,7 @@ export const DEFAULT_CONFIG: BadgeConfig = {
   platformMinTakePct: 0.35,
   claimHours: 72,
   holdDays: 45,
+  targetVisibleFromLevel: 3,
 }
 
 export const DEFAULT_TIERS: BadgeTier[] = [

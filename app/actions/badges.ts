@@ -89,6 +89,7 @@ export async function saveBadgeAdmin(input: { config: BadgeConfig; tiers: BadgeT
     if (!Number.isInteger(config.graceDays) || config.graceDays < 0 || config.graceDays > 365) return { success: false, error: 'A carência deve ter entre 0 e 365 dias.' }
     if (!pct(config.feeFloorPct) || !pct(config.platformMinTakePct)) return { success: false, error: 'Percentuais devem estar entre 0 e 100.' }
     if (!Number.isInteger(config.holdDays) || config.holdDays < 0 || config.holdDays > 180) return { success: false, error: 'A retenção da comissão deve ter entre 0 e 180 dias.' }
+    if (!Number.isInteger(config.targetVisibleFromLevel) || config.targetVisibleFromLevel < 1 || config.targetVisibleFromLevel > 99) return { success: false, error: 'Informe a partir de qual nível o Closer vê o alvo.' }
 
     for (const side of ['COMPANY', 'CLOSER'] as const) {
       const list = tiers.filter(t => t.side === side).sort((a, b) => a.level - b.level)
