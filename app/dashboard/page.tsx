@@ -6,6 +6,9 @@ import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import type { User } from '@supabase/supabase-js'
 import { getDealsByUser } from '@/app/actions/deals'
+import { getMyBadges } from '@/app/actions/badges'
+import BadgeCard from '@/app/components/BadgeCard'
+import type { BadgeOverview } from '@/lib/badges/server'
 import { registerCompanyOnDemand, activateCloserProfileOnDemand, getUserProfileState } from '@/app/actions/user'
 import AppShell, { Spinner, Stat, StatusPill, PrimaryButton, brl } from '@/app/components/AppShell'
 
@@ -24,6 +27,7 @@ export default function DashboardHubPage() {
   const [hasCompany, setHasCompany]   = useState(false)
   const [orgData, setOrgData]         = useState<any>(null)
   const [isCloser, setIsCloser]       = useState(false)
+  const [badges, setBadges]           = useState<{ company: BadgeOverview | null; closer: BadgeOverview | null }>({ company: null, closer: null })
 
   const [showCompanyModal, setShowCompanyModal] = useState(false)
   const [showCloserModal, setShowCloserModal]   = useState(false)
@@ -43,10 +47,12 @@ export default function DashboardHubPage() {
   const initHub = useCallback(async (uid: string) => {
     setErroFetch('')
     try {
-      const [dealsRes, profileRes] = await Promise.all([
+      const [dealsRes, profileRes, badgesRes] = await Promise.all([
         getDealsByUser(uid),
-        getUserProfileState(uid)
+        getUserProfileState(uid),
+        getMyBadges(),
       ])
+      if (badgesRes.success) setBadges({ company: badgesRes.company, closer: badgesRes.closer })
 
       if (dealsRes.success && dealsRes.data) {
         setDeals(dealsRes.data)
@@ -223,6 +229,13 @@ export default function DashboardHubPage() {
           />
           <Stat label="Concluídas" value={String(totalConcluidas)} hint="acordos fechados" />
         </section>
+
+        {(badges.company || badges.closer) && (
+          <div className="grid gap-6 lg:grid-cols-2">
+            {badges.company && <BadgeCard o={badges.company} title="Seu badge como empresa" />}
+            {badges.closer && <BadgeCard o={badges.closer} title="Seu badge como Closer" />}
+          </div>
+        )}
 
         {/* Próximo passo */}
         {(!hasCompany || deals.length === 0) && (

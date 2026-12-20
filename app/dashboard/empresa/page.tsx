@@ -418,7 +418,7 @@ function ModalDetalhes({ mesa, onClose, onChanged }: {
   const aberta = ABERTAS.includes(mesa.status)
   const temProposta = mesa.status === 'PENDING_APPROVAL' || mesa.status === 'APPROVED'
   const saving = temProposta ? (mesa.savingValue ?? 0) : 0
-  const fee = saving * 0.2
+  const fee = mesa.feeSnapshot ? mesa.feeSnapshot.feeValue : saving * 0.2
   const liquido = saving - fee
   const pctSaving = baselineTotal > 0 ? ((saving / baselineTotal) * 100).toFixed(1) : '0'
   const metaUnit = mesa.currentValue && mesa.currentValue < baselineUnit ? mesa.currentValue : null
@@ -498,7 +498,8 @@ function ModalDetalhes({ mesa, onClose, onChanged }: {
               <p className="text-xs font-semibold text-emerald-800">Divisão do saving</p>
               <dl className="mt-2 space-y-1.5 text-sm">
                 <div className="flex justify-between"><dt className="text-emerald-900">Saving bruto</dt><dd className="font-semibold text-emerald-900">{brl(saving)}</dd></div>
-                <div className="flex justify-between"><dt className="text-emerald-800">Fee DeuAcordo (20%)</dt><dd className="font-semibold text-emerald-800">−{brl(fee)}</dd></div>
+                <div className="flex justify-between"><dt className="text-emerald-800">Fee DeuAcordo ({mesa.feeSnapshot ? mesa.feeSnapshot.feePct : 20}%){mesa.feeSnapshot?.companyBadge ? ` · ${mesa.feeSnapshot.companyBadge}` : ''}</dt><dd className="font-semibold text-emerald-800">−{brl(fee)}</dd></div>
+                {mesa.closerBadge && <div className="flex justify-between"><dt className="text-emerald-800">Closer da mesa</dt><dd className="font-semibold text-emerald-800">◆ {mesa.closerBadge}</dd></div>}
                 <div className="flex justify-between border-t border-emerald-200 pt-1.5"><dt className="font-semibold text-emerald-900">Ganho líquido da empresa</dt><dd className="font-bold text-emerald-900">{brl(liquido)}</dd></div>
               </dl>
             </div>
@@ -777,7 +778,7 @@ export default function DashboardEmpresaPage() {
   const mesasAgAprv   = mesas.filter(m => m.status === 'PENDING_APPROVAL').length
   const mesasConc     = aprovadas.length
   const taxaMedia     = totalBaseline > 0 ? (totalSaving / totalBaseline * 100) : 0
-  const liquidoTotal  = totalSaving * 0.80
+  const liquidoTotal  = aprovadas.reduce((s: number, m: any) => s + (m.savingValue ?? 0) - (m.feeSnapshot ? m.feeSnapshot.feeValue : (m.savingValue ?? 0) * 0.2), 0)
 
   // Fila "precisa da sua ação", em ordem de urgência
   const pendencias = mesas
@@ -932,7 +933,7 @@ export default function DashboardEmpresaPage() {
                         <div className="w-32 text-right">
                           <p className="text-[11px] text-slate-400">Ganho líquido</p>
                           <p className={`text-sm font-semibold ${saving > 0 && (mesa.status === 'APPROVED' || pendente) ? 'text-emerald-700' : 'text-slate-300'}`}>
-                            {saving > 0 && (mesa.status === 'APPROVED' || pendente) ? brl(saving * 0.8) : '—'}
+                            {saving > 0 && (mesa.status === 'APPROVED' || pendente) ? brl(saving - (mesa.feeSnapshot ? mesa.feeSnapshot.feeValue : saving * 0.2)) : '—'}
                           </p>
                         </div>
                         <div className="flex w-52 flex-wrap items-center gap-1.5">

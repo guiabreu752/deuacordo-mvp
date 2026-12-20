@@ -13,7 +13,7 @@ import {
   resolveUserOrgId,
 } from '@/lib/auth'
 import { suggestTargetPrice, type CalcBlock } from '@/lib/breakdown-calc'
-import { freezeFeeAndRecalc } from '@/lib/badges/server'
+import { freezeFeeAndRecalc, isBadgesEnabled, loadBadgeSettings } from '@/lib/badges/server'
 
 export interface CreateDealDTO {
   title: string
@@ -52,6 +52,13 @@ function cleanNumber(value: number | undefined) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
 }
 
+// Nome do badge a partir do nível (só o rótulo; nunca identidade). null se o módulo estiver desligado.
+async function badgeNamer() {
+  const { tiers } = await loadBadgeSettings()
+  return (side: 'COMPANY' | 'CLOSER', level: number | null | undefined) =>
+    level ? tiers.find(t => t.side === side && t.level === level)?.name ?? null : null
+}
+
 // 1. Mesas criadas pelo usuário logado (Minhas Mesas)
 export async function getDealsByUser(_userId?: string) {
   try {
@@ -59,16 +66,28 @@ export async function getDealsByUser(_userId?: string) {
     const deals = await prisma.deal.findMany({
       where: { createdById: user.id },
       include: {
-        organization: { select: { name: true } },
+        organization: { select: { name: true, enabledModules: true } },
         createdBy: { select: { name: true, email: true } },
+        feeSnapshot: true,
+        closer: { select: { badge: { select: { level: true } } } },
       },
       orderBy: { createdAt: 'desc' },
     })
-    return { success: true, data: deals }
+    return { success: true, data: await withEmpresaBadges(deals) }
   } catch (error) {
     console.error('Erro ao buscar mesas do usuário:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao carregar suas mesas de negociação.') }
   }
+}
+
+type WithBadges = { organization: { enabledModules: string[] } & Record<string, unknown>; closer: { badge: { level: number } | null } | null }
+// Empresa vê o badge do Closer (nunca quem é) e esconde detalhes internos de módulos.
+async function withEmpresaBadges<T extends WithBadges>(deals: T[]) {
+  const nameOf = await badgeNamer()
+  return deals.map(({ closer, organization, ...d }) => {
+    const { enabledModules, ...org } = organization
+    return { ...d, organization: org, closerBadge: isBadgesEnabled(enabledModules) ? nameOf('CLOSER', closer?.badge?.level) : null }
+  })
 }
 
 // 2. Mesas de uma Organização (somente membros)
@@ -80,10 +99,15 @@ export async function getDealsByOrganization(organizationId: string) {
     }
     const deals = await prisma.deal.findMany({
       where: { organizationId },
-      include: { createdBy: { select: { name: true, email: true } } },
+      include: {
+        createdBy: { select: { name: true, email: true } },
+        organization: { select: { enabledModules: true } },
+        feeSnapshot: true,
+        closer: { select: { badge: { select: { level: true } } } },
+      },
       orderBy: { createdAt: 'desc' },
     })
-    return { success: true, data: deals }
+    return { success: true, data: await withEmpresaBadges(deals) }
   } catch (error) {
     console.error('Erro ao buscar deals:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao carregar negociações.') }
@@ -94,14 +118,27 @@ export async function getDealsByOrganization(organizationId: string) {
 export async function getAllDeals() {
   try {
     await requireCloser()
+    // Duplo-Cego: o Closer vê só o perfil qualificado da empresa (nunca nome nem autor) e o badge dela.
+    // Rascunhos ainda não foram abertos para os Closers.
     const deals = await prisma.deal.findMany({
+      where: { status: { not: DealStatus.DRAFT } },
       include: {
-        organization: { select: { name: true } },
-        createdBy: { select: { name: true } },
+        organization: {
+          select: {
+            segmentoEmpresa: true, faturamentoAnual: true, gastoComprasAno: true, escopoMercado: true, categoriasPraticadas: true,
+            enabledModules: true, badge: { select: { level: true } },
+          },
+        },
+        feeSnapshot: true,
       },
       orderBy: { createdAt: 'desc' },
     })
-    return { success: true, data: deals }
+    const nameOf = await badgeNamer()
+    const data = deals.map(({ organization, ...d }) => {
+      const { enabledModules, badge, ...perfil } = organization
+      return { ...d, organization: perfil, companyBadge: isBadgesEnabled(enabledModules) ? nameOf('COMPANY', badge?.level) : null }
+    })
+    return { success: true, data }
   } catch (error) {
     console.error('Erro ao buscar todas as negociações:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao carregar mesas ativas.') }
