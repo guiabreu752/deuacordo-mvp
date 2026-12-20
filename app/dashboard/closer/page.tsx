@@ -120,7 +120,7 @@ export default function CloserCockpitPage() {
           </section>
 
           <div className="rounded-2xl bg-slate-900 px-5 py-4 text-sm text-slate-200">
-            <b className="text-white">Disputa às cegas.</b> Outros negociadores podem estar propondo na mesma mesa. Você não vê as propostas deles
+            <b className="text-white">Disputa às cegas.</b> Outros negociadores podem estar propondo na mesma mesa. Você não vê as propostas deles.{' '}
             {alvoInfo?.visivel ? 'Seu badge premium mostra o alvo da empresa.' : `O alvo da empresa aparece a partir do badge ${alvoInfo?.aPartirDe ?? 'premium'}.`} Ofereça o seu melhor preço: a empresa pode encerrar a disputa a qualquer momento com a melhor proposta.
           </div>
 
