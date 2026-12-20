@@ -17,19 +17,6 @@ export const metadata: Metadata = {
   },
 }
 
-const MODULES = [
-  { name: 'Deal Desk', on: true },
-  { name: 'AI Breakdown', on: true },
-  { name: 'Pulse', on: true },
-  { name: 'Academy', on: true },
-  { name: 'Matrix', on: false },
-  { name: 'Risk', on: false },
-  { name: 'Auction', on: false },
-  { name: 'Benchmark', on: false },
-  { name: 'Legal', on: false },
-  { name: 'Route', on: false },
-  { name: 'Club', on: false },
-]
 
 const CSS = `a{color:#047857;text-decoration:none}a:hover{text-decoration:underline}.dc-nv a{color:#0F172A;font-size:13px;opacity:.8}.dc-nv a:hover{opacity:1;text-decoration:none}.bt:hover{background:#065F46!important;text-decoration:none}html{scroll-behavior:smooth}`
 
@@ -43,7 +30,7 @@ export default function Home() {
 <nav style={{maxWidth:'1120px',margin:'0 auto',padding:'0 24px',minHeight:'56px',display:'flex',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:'12px 28px'}}>
 <Link href="/" style={{display:'flex',alignItems:'center',gap:'10px',color:'#0F172A',fontWeight:800,fontSize:'19px',letterSpacing:'-.03em'}}><Image src="/logo.png" alt="" width={34} height={34} style={{objectFit:'contain'}} /><span>DeuAcordo<span style={{color:'#047857'}}>.com</span></span></Link>
 <div className="dc-nv" style={{display:'flex',flexWrap:'wrap',gap:'8px 28px'}}>
-<a href="#modulos">Produto</a><a href="#como">Como funciona</a><a href="#planos">Planos</a><a href="#ecossistema">Ecossistema</a><a href="/academy">Academy</a>
+<a href="#modulos">Produto</a><a href="#como">Como funciona</a><a href="#planos">Planos</a>
 </div>
 <div style={{display:'flex',alignItems:'center',gap:'18px'}}>
 <a href="/login" style={{color:'#0F172A',fontSize:'13px',fontWeight:500}}>Entrar</a>
@@ -89,8 +76,8 @@ export default function Home() {
 
 <section id="modulos" style={{background:'#F1F5F9',padding:'110px 24px 120px'}}>
 <div style={{maxWidth:'1120px',margin:'0 auto'}}>
-<h2 style={{margin:'0 0 12px',fontSize:'56px',lineHeight:1.07,fontWeight:700,letterSpacing:'-.04em',textAlign:'center'}}>Quatro módulos. Uma decisão melhor.</h2>
-<p style={{margin:'0 auto 64px',maxWidth:'640px',fontSize:'21px',lineHeight:1.4,color:'#64748B',textAlign:'center'}}>Do custo real do fornecedor à aprovação final, cada etapa no seu lugar.</p>
+<h2 style={{margin:'0 0 12px',fontSize:'56px',lineHeight:1.07,fontWeight:700,letterSpacing:'-.04em',textAlign:'center'}}>Dois módulos. Uma decisão melhor.</h2>
+<p style={{margin:'0 auto 64px',maxWidth:'640px',fontSize:'21px',lineHeight:1.4,color:'#64748B',textAlign:'center'}}>Do custo real do fornecedor à aprovação final: descubra o preço certo e negocie com método.</p>
 
 <div style={{display:'flex',flexWrap:'wrap',gap:'20px'}}>
 <article style={{flex:'1 1 100%',background:'#fff',borderRadius:'28px',padding:'48px 48px 44px',boxSizing:'border-box'}}>
@@ -106,7 +93,7 @@ export default function Home() {
 <p style={{margin:'14px 0 0',fontSize:'12px',color:'#64748B'}}>Exemplo ilustrativo sobre um preço de R$ 100.</p>
 </article>
 
-<article style={{flex:'1 1 480px',background:'#fff',borderRadius:'28px',padding:'44px',boxSizing:'border-box'}}>
+<article style={{flex:'1 1 100%',background:'#fff',borderRadius:'28px',padding:'44px 48px',boxSizing:'border-box'}}>
 <p style={{margin:'0 0 8px',fontSize:'15px',fontWeight:600,color:'#047857'}}>Deal Desk</p>
 <h3 style={{margin:'0',fontSize:'36px',lineHeight:1.12,fontWeight:700,letterSpacing:'-.03em'}}>Governança sem burocracia.</h3>
 <p style={{margin:'14px 0 32px',fontSize:'17px',lineHeight:1.45,color:'#64748B'}}>Propostas, condições e alçadas de aprovação em um fluxo simples e rastreável.</p>
@@ -117,27 +104,6 @@ export default function Home() {
 </div>
 </article>
 
-<article style={{flex:'1 1 480px',background:'#fff',borderRadius:'28px',padding:'44px',boxSizing:'border-box'}}>
-<p style={{margin:'0 0 8px',fontSize:'15px',fontWeight:600,color:'#047857'}}>Pulse</p>
-<h3 style={{margin:'0',fontSize:'36px',lineHeight:1.12,fontWeight:700,letterSpacing:'-.03em'}}>O mercado, antes da reunião.</h3>
-<p style={{margin:'14px 0 28px',fontSize:'17px',lineHeight:1.45,color:'#64748B'}}>Commodities, câmbio e logística em um radar que explica o impacto nos seus custos.</p>
-<div style={{display:'flex',flexDirection:'column'}}>
-<div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'12px 0',borderTop:'1px solid #E2E8F0'}}><span style={{fontSize:'16px',fontWeight:600}}>Câmbio</span><svg width="96" height="28" viewBox="0 0 96 28" aria-hidden="true"><polyline points="0,22 16,18 32,20 48,12 64,14 80,6 96,8" fill="none" stroke="#0F172A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg></div>
-<div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'12px 0',borderTop:'1px solid #E2E8F0'}}><span style={{fontSize:'16px',fontWeight:600}}>Aço e metais</span><svg width="96" height="28" viewBox="0 0 96 28" aria-hidden="true"><polyline points="0,8 16,10 32,7 48,14 64,16 80,20 96,22" fill="none" stroke="#27AC81" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/></svg></div>
-<div style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'12px 0',borderTop:'1px solid #E2E8F0'}}><span style={{fontSize:'16px',fontWeight:600}}>Frete marítimo</span><svg width="96" height="28" viewBox="0 0 96 28" aria-hidden="true"><polyline points="0,16 16,16 32,12 48,13 64,9 80,11 96,5" fill="none" stroke="#0F172A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg></div>
-</div>
-</article>
-
-<article style={{flex:'1 1 100%',background:'#fff',borderRadius:'28px',padding:'44px 48px',boxSizing:'border-box',display:'flex',flexWrap:'wrap',gap:'24px 56px',alignItems:'center',justifyContent:'space-between'}}>
-<div style={{flex:'1 1 420px'}}>
-<p style={{margin:'0 0 8px',fontSize:'15px',fontWeight:600,color:'#047857'}}>Academy</p>
-<h3 style={{margin:'0',fontSize:'36px',lineHeight:1.12,fontWeight:700,letterSpacing:'-.03em'}}>Negocie como quem estudou.</h3>
-<p style={{margin:'14px 0 0',fontSize:'17px',lineHeight:1.45,color:'#64748B'}}>Uma curadoria dos grandes livros de negociação, estratégia e lógica para quem faz compras.</p>
-</div>
-<div style={{display:'flex',gap:'14px'}}>
-<div style={{width:'96px',height:'136px',borderRadius:'8px',background:'#064E3B'}}></div><div style={{width:'96px',height:'136px',borderRadius:'8px',background:'#27AC81'}}></div><div style={{width:'96px',height:'136px',borderRadius:'8px',background:'#E2E8F0'}}></div>
-</div>
-</article>
 </div>
 </div>
 </section>
@@ -146,7 +112,7 @@ export default function Home() {
 <h2 style={{margin:'0 0 64px',fontSize:'56px',lineHeight:1.07,fontWeight:700,letterSpacing:'-.04em',textAlign:'center'}}>Do preço ao saving, em três passos.</h2>
 <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:'40px'}}>
 <div><div style={{fontSize:'15px',fontWeight:700,color:'#047857'}}>01</div><h3 style={{margin:'10px 0 10px',fontSize:'26px',fontWeight:700,letterSpacing:'-.02em'}}>Abra o preço</h3><p style={{margin:'0',fontSize:'17px',lineHeight:1.5,color:'#64748B'}}>Informe o produto e o valor cobrado. O AI Breakdown mostra do que ele é feito e onde está a gordura.</p></div>
-<div><div style={{fontSize:'15px',fontWeight:700,color:'#047857'}}>02</div><h3 style={{margin:'10px 0 10px',fontSize:'26px',fontWeight:700,letterSpacing:'-.02em'}}>Negocie com dados</h3><p style={{margin:'0',fontSize:'17px',lineHeight:1.5,color:'#64748B'}}>Leve o custo-alvo e o contexto do Pulse para a mesa. Registre propostas e contrapropostas no Deal Desk.</p></div>
+<div><div style={{fontSize:'15px',fontWeight:700,color:'#047857'}}>02</div><h3 style={{margin:'10px 0 10px',fontSize:'26px',fontWeight:700,letterSpacing:'-.02em'}}>Negocie com dados</h3><p style={{margin:'0',fontSize:'17px',lineHeight:1.5,color:'#64748B'}}>Leve o custo-alvo para a mesa. Registre propostas e contrapropostas no Deal Desk.</p></div>
 <div><div style={{fontSize:'15px',fontWeight:700,color:'#047857'}}>03</div><h3 style={{margin:'10px 0 10px',fontSize:'26px',fontWeight:700,letterSpacing:'-.02em'}}>Aprove e comprove</h3><p style={{margin:'0',fontSize:'17px',lineHeight:1.5,color:'#64748B'}}>O saving passa pela alçada certa e fica registrado. A diretoria vê o resultado, não a planilha.</p></div>
 </div>
 </section>
@@ -161,7 +127,7 @@ export default function Home() {
 <div><h3 style={{margin:'0',fontSize:'24px',fontWeight:700}}>Essencial</h3><p style={{margin:'6px 0 0',fontSize:'15px',color:'#64748B'}}>Para conhecer e provar valor.</p></div>
 <div style={{fontSize:'44px',fontWeight:700,letterSpacing:'-.035em'}}>Grátis</div>
 <ul style={{margin:'0',padding:'0 0 0 18px',fontSize:'15px',lineHeight:1.9,color:'#334155',flex:1}}>
-<li>AI Breakdown para decompor preços</li><li>Pulse: radar de mercado</li><li>Academy: curadoria de livros</li><li>Deal Desk com success fee de 20% sobre o saving</li>
+<li>AI Breakdown para decompor preços</li><li>Ficha de custos com custo alvo por bloco</li><li>Abertura de mesa direto da análise</li><li>Deal Desk com success fee de 20% sobre o saving</li>
 </ul>
 <a href="/empresa" style={{textAlign:'center',fontSize:'16px',fontWeight:600,padding:'13px',borderRadius:'980px',border:'1.5px solid #047857'}}>Criar conta grátis</a>
 </div>
@@ -170,7 +136,7 @@ export default function Home() {
 <div><div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:'12px'}}><h3 style={{margin:'0',fontSize:'24px',fontWeight:700}}>Pro</h3><span style={{fontSize:'12px',fontWeight:700,color:'#064E3B',background:'#A7F3D0',padding:'5px 10px',borderRadius:'980px'}}>Lista de espera</span></div><p style={{margin:'6px 0 0',fontSize:'15px',color:'#A7F3D0'}}>Para o comprador que negocia toda semana. Preço a definir.</p></div>
 <div style={{fontSize:'44px',fontWeight:700,letterSpacing:'-.035em'}}>R$ [PREÇO]<span style={{fontSize:'17px',fontWeight:500,color:'#A7F3D0',letterSpacing:'0'}}> /usuário/mês</span></div>
 <ul style={{margin:'0',padding:'0 0 0 18px',fontSize:'15px',lineHeight:1.9,color:'#ECFDF5',flex:1}}>
-<li>AI Breakdown ilimitado e exportável</li><li>Deal Desk com alçadas de aprovação</li><li>Pulse com análise de impacto nos custos</li><li>Relatório de saving para a diretoria</li>
+<li>AI Breakdown ilimitado e exportável</li><li>Deal Desk com alçadas de aprovação</li><li>ZOPA: faixa de acordo e limite para sair</li><li>Relatório de saving para a diretoria</li>
 </ul>
 <a href="/empresa" style={{textAlign:'center',fontSize:'16px',fontWeight:600,padding:'13px',borderRadius:'980px',background:'#fff',color:'#064E3B'}}>Entrar na lista de espera</a>
 </div>
@@ -179,7 +145,7 @@ export default function Home() {
 <div><h3 style={{margin:'0',fontSize:'24px',fontWeight:700}}>Empresa</h3><p style={{margin:'6px 0 0',fontSize:'15px',color:'#64748B'}}>Para times de suprimentos e Closers.</p></div>
 <div style={{fontSize:'44px',fontWeight:700,letterSpacing:'-.035em'}}>Sob consulta</div>
 <ul style={{margin:'0',padding:'0 0 0 18px',fontSize:'15px',lineHeight:1.9,color:'#334155',flex:1}}>
-<li>Tudo do Pro, para o time inteiro</li><li>Módulos Matrix, Risk e Auction</li><li>Closer DeuAcordo: especialistas negociam por você, pagos por % do saving</li><li>Seu time acessa pelo mesmo painel</li><li>Suporte dedicado</li>
+<li>Tudo do Pro, para o time inteiro</li><li>Histórico completo de rodadas por mesa</li><li>Closer DeuAcordo: especialistas negociam por você, pagos por % do saving</li><li>Seu time acessa pelo mesmo painel</li><li>Suporte dedicado</li>
 </ul>
 <a href="/login" style={{textAlign:'center',fontSize:'16px',fontWeight:600,padding:'13px',borderRadius:'980px',border:'1.5px solid #047857'}}>Quero ser um Closer</a>
 </div>
@@ -187,17 +153,6 @@ export default function Home() {
 </div>
 </section>
 
-<section id="ecossistema" style={{maxWidth:'1120px',margin:'0 auto',padding:'130px 24px 120px',textAlign:'center'}}>
-<h2 style={{margin:'0',fontSize:'64px',lineHeight:1.07,fontWeight:700,letterSpacing:'-.04em'}}>Onze módulos.<br /><span style={{color:'#059669'}}>Um só ecossistema.</span></h2>
-<p style={{margin:'24px auto 56px',maxWidth:'620px',fontSize:'21px',lineHeight:1.4,color:'#64748B'}}>Comece pelo essencial. Ative novos módulos conforme sua operação cresce.</p>
-<div style={{display:'flex',flexWrap:'wrap',justifyContent:'center',gap:'12px'}}>
-{MODULES.map((m) => m.on ? (
-<span key={m.name} style={{background:'#047857',color:'#fff',fontSize:'17px',fontWeight:600,padding:'14px 26px',borderRadius:'980px'}}>{m.name}</span>
-) : (
-<span key={m.name} style={{background:'#F1F5F9',color:'#475569',fontSize:'17px',fontWeight:500,padding:'14px 26px',borderRadius:'980px'}}>{m.name} · em breve</span>
-))}
-</div>
-</section>
 
 <section id="comecar" style={{background:'#064E3B',color:'#fff',padding:'120px 24px 130px',textAlign:'center'}}>
 <div style={{width:'104px',height:'104px',margin:'0 auto 36px',borderRadius:'28px',background:'#fff',display:'flex',alignItems:'center',justifyContent:'center',boxShadow:'0 20px 50px rgba(0,0,0,.25)'}}><Image src="/logo.png" alt="DeuAcordo" width={76} height={76} style={{objectFit:'contain'}} /></div>
