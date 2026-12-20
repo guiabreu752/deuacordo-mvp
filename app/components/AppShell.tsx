@@ -7,14 +7,7 @@ import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 
-export type ShellKey =
-  | 'hub'
-  | 'dealdesk'
-  | 'closer'
-  | 'breakdown'
-  | 'pulse'
-  | 'academy'
-  | 'config'
+export type ShellKey = 'hub' | 'dealdesk' | 'closer' | 'breakdown' | 'config'
 
 type IconName =
   | 'home'
@@ -66,11 +59,7 @@ const MAIN_NAV: { key: ShellKey; label: string; href: string; icon: IconName }[]
 
 const MODULE_NAV: { key: ShellKey; label: string; href: string; icon: IconName }[] = [
   { key: 'breakdown', label: 'AI Breakdown', href: '/dashboard/ai-breakdown', icon: 'layers' },
-  { key: 'pulse', label: 'Pulse', href: '/pulse', icon: 'activity' },
-  { key: 'academy', label: 'Academy', href: '/academy', icon: 'book' },
 ]
-
-const COMING_SOON = ['Matrix', 'Risk', 'Auction', 'Benchmark', 'Legal', 'Route', 'Club']
 
 function NavItem({
   item,
@@ -165,21 +154,10 @@ export default function AppShell({
         </div>
 
         <div>
-          <p className="mb-1.5 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">Módulos</p>
+          <p className="mb-1.5 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">Ferramentas</p>
           <div className="space-y-0.5">
             {MODULE_NAV.map((i) => (
               <NavItem key={i.key} item={i} active={active === i.key} onClick={overrides?.[i.key]} closeMenu={closeMenu} />
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <p className="mb-1.5 px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400">Em breve</p>
-          <div className="flex flex-wrap gap-1.5 px-3">
-            {COMING_SOON.map((n) => (
-              <span key={n} className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-500">
-                {n}
-              </span>
             ))}
           </div>
         </div>
