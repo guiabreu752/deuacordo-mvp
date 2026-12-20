@@ -1,0 +1,180 @@
+import 'server-only'
+import { prisma } from '@/lib/prisma'
+import { DealStatus } from '@prisma/client'
+import { DEFAULT_CONFIG, DEFAULT_TIERS } from './defaults'
+import { evaluateBadge, metricValue, windowTotals } from './engine'
+import { badgeFee, legacyFee } from './fees'
+import { buildSnapshot } from './snapshot'
+import type { ApprovedDeal, BadgeConfig, BadgeSide, BadgeTier } from './types'
+
+export const BADGES_MODULE = 'badges'
+
+export function isBadgesEnabled(enabledModules: string[] | null | undefined): boolean {
+  return !!enabledModules?.includes(BADGES_MODULE)
+}
+
+/** Configuração e níveis vindos do banco; cai nos padrões só se a tabela estiver vazia. */
+export async function loadBadgeSettings(): Promise<{ config: BadgeConfig; tiers: BadgeTier[] }> {
+  const [cfg, rows] = await Promise.all([
+    prisma.badgeConfig.findUnique({ where: { id: 'global' } }),
+    prisma.badgeTier.findMany({ orderBy: [{ side: 'asc' }, { level: 'asc' }] }),
+  ])
+  const config: BadgeConfig = cfg
+    ? { metric: cfg.metric, windowMonths: cfg.windowMonths, graceDays: cfg.graceDays, feeFloorPct: cfg.feeFloorPct, platformMinTakePct: cfg.platformMinTakePct }
+    : DEFAULT_CONFIG
+  const tiers: BadgeTier[] = rows.length
+    ? rows.map(r => ({ side: r.side, level: r.level, name: r.name, minSaving: r.minSaving, minClosedValue: r.minClosedValue, minActivityValue: r.minActivityValue, feePct: r.feePct, closerSharePct: r.closerSharePct }))
+    : DEFAULT_TIERS
+  return { config, tiers }
+}
+
+const tiersOf = (tiers: BadgeTier[], side: BadgeSide) => tiers.filter(t => t.side === side)
+const tierAt = (tiers: BadgeTier[], side: BadgeSide, level: number) =>
+  tiersOf(tiers, side).find(t => t.level === level) ?? tiersOf(tiers, side)[0]
+
+/** Mesas APPROVED do sujeito (empresa ou closer). Só conta o que já foi aprovado e auditado. */
+async function approvedDealsOf(side: BadgeSide, subjectId: string): Promise<ApprovedDeal[]> {
+  const rows = await prisma.deal.findMany({
+    where: { status: DealStatus.APPROVED, ...(side === 'COMPANY' ? { organizationId: subjectId } : { closerId: subjectId }) },
+    select: { approvedAt: true, updatedAt: true, savingValue: true, currentValue: true, quantity: true },
+  })
+  return rows.map(r => ({
+    approvedAt: r.approvedAt ?? r.updatedAt,
+    saving: r.savingValue ?? 0,
+    closedValue: (r.currentValue ?? 0) * (r.quantity || 1),
+  }))
+}
+
+async function ensureBadge(side: BadgeSide, subjectId: string, now: Date, metric: BadgeConfig['metric']) {
+  const where = side === 'COMPANY' ? { organizationId: subjectId } : { userId: subjectId }
+  const found = await prisma.userBadge.findFirst({ where })
+  if (found) return found
+  const created = await prisma.userBadge.create({
+    data: { side, ...where, level: 1, maxLevel: 1, maxLevelAt: now },
+  })
+  await prisma.badgeHistory.create({
+    data: { side, ...where, fromLevel: null, toLevel: 1, reason: 'INICIAL', metric, metricValue: 0 },
+  })
+  return created
+}
+
+async function recipientsOf(side: BadgeSide, subjectId: string): Promise<string[]> {
+  if (side === 'CLOSER') return [subjectId]
+  const members = await prisma.usersOnOrganizations.findMany({ where: { organizationId: subjectId }, select: { userId: true } })
+  return members.map(m => m.userId)
+}
+
+async function notify(userIds: string[], kind: string, title: string, body: string) {
+  if (!userIds.length) return
+  await prisma.notification.createMany({ data: userIds.map(userId => ({ userId, kind, title, body })) })
+}
+
+const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+
+/**
+ * Recalcula o badge de uma empresa ou closer. Idempotente: rodar de novo sem mudança nos dados não altera nada.
+ * Promove na hora; só rebaixa depois da carência, um nível por ciclo; avisa no início da carência.
+ */
+export async function recalcBadge(side: BadgeSide, subjectId: string, now = new Date()) {
+  const { config, tiers } = await loadBadgeSettings()
+  const sideTiers = tiersOf(tiers, side)
+  const badge = await ensureBadge(side, subjectId, now, config.metric)
+  const totals = windowTotals(await approvedDealsOf(side, subjectId), now, config.windowMonths)
+  const value = metricValue(totals, config.metric)
+  const action = evaluateBadge({ level: badge.level, graceStartedAt: badge.graceStartedAt }, sideTiers, config, totals, now)
+  const subject = side === 'COMPANY' ? { organizationId: subjectId } : { userId: subjectId }
+  const names = (lvl: number) => tierAt(tiers, side, lvl).name
+  const label = config.metric === 'SAVING' ? 'de saving' : 'em valor fechado'
+
+  switch (action.type) {
+    case 'PROMOTE': {
+      await prisma.userBadge.update({
+        where: { id: badge.id },
+        data: {
+          level: action.level, graceStartedAt: null,
+          ...(action.level > badge.maxLevel ? { maxLevel: action.level, maxLevelAt: now } : {}),
+        },
+      })
+      await prisma.badgeHistory.create({ data: { side, ...subject, fromLevel: badge.level, toLevel: action.level, reason: 'PROMOCAO', metric: config.metric, metricValue: value } })
+      await notify(await recipientsOf(side, subjectId), 'BADGE_PROMOCAO', `Você subiu para ${names(action.level)}!`,
+        side === 'COMPANY' ? `Seu fee de sucesso agora é menor. Badge ${names(action.level)} ativo.` : `Sua parcela do fee aumentou. Badge ${names(action.level)} ativo.`)
+      break
+    }
+    case 'START_GRACE': {
+      await prisma.userBadge.update({ where: { id: badge.id }, data: { graceStartedAt: action.graceStartedAt } })
+      const parts: string[] = []
+      if (action.shortfall.metric > 0) parts.push(`${brl(action.shortfall.metric)} ${label}`)
+      if (action.shortfall.activity > 0) parts.push(`${brl(action.shortfall.activity)} em operações aprovadas`)
+      await notify(await recipientsOf(side, subjectId), 'BADGE_RISCO', `Seu badge ${names(badge.level)} está em risco`,
+        `Faltam ${parts.join(' e ') || 'movimentação'} nos últimos ${config.windowMonths} meses. Você tem até ${action.graceEndsAt.toLocaleDateString('pt-BR')} para manter o nível.`)
+      break
+    }
+    case 'CLEAR_GRACE': {
+      await prisma.userBadge.update({ where: { id: badge.id }, data: { graceStartedAt: null } })
+      await prisma.badgeHistory.create({ data: { side, ...subject, fromLevel: badge.level, toLevel: badge.level, reason: 'RENOVACAO', metric: config.metric, metricValue: value } })
+      break
+    }
+    case 'DEMOTE': {
+      await prisma.userBadge.update({ where: { id: badge.id }, data: { level: action.level, graceStartedAt: action.restartGrace ? now : null } })
+      await prisma.badgeHistory.create({ data: { side, ...subject, fromLevel: badge.level, toLevel: action.level, reason: 'REBAIXAMENTO', metric: config.metric, metricValue: value } })
+      await notify(await recipientsOf(side, subjectId), 'BADGE_REBAIXAMENTO', `Seu badge agora é ${names(action.level)}`,
+        `O nível anterior não foi mantido ao fim da carência. Gere novos resultados para voltar a subir.`)
+      break
+    }
+    default:
+      break
+  }
+  return action
+}
+
+/**
+ * Calcula o fee da mesa que acabou de ser aprovada. Com o módulo ligado usa os badges vigentes
+ * (antes de esta mesa influenciar a promoção); desligado, a regra antiga 20% e 70/30.
+ */
+export async function computeDealFee(deal: { organizationId: string; closerId: string | null; savingValue: number | null }, orgModules: string[], now = new Date()) {
+  const saving = deal.savingValue ?? 0
+  if (!isBadgesEnabled(orgModules)) {
+    return { fee: legacyFee(saving), company: null, closer: null, badgesApplied: false }
+  }
+  const { config, tiers } = await loadBadgeSettings()
+  const companyBadge = await ensureBadge('COMPANY', deal.organizationId, now, config.metric)
+  const closerBadge = deal.closerId ? await ensureBadge('CLOSER', deal.closerId, now, config.metric) : null
+  const company = tierAt(tiers, 'COMPANY', companyBadge.level)
+  const closer = closerBadge ? tierAt(tiers, 'CLOSER', closerBadge.level) : null
+  return { fee: badgeFee(saving, company, closer, config), company, closer, badgesApplied: true }
+}
+
+/** Grava o snapshot imutável e, se o módulo estiver ligado, dispara a promoção. Nunca derruba a aprovação. */
+export async function freezeFeeAndRecalc(dealId: string) {
+  try {
+    const deal = await prisma.deal.findUnique({ where: { id: dealId }, include: { organization: { select: { enabledModules: true } } } })
+    if (!deal || deal.status !== DealStatus.APPROVED) return
+    const existing = await prisma.dealFeeSnapshot.findUnique({ where: { dealId } })
+    if (!existing) {
+      const calc = await computeDealFee(deal, deal.organization.enabledModules)
+      const snap = buildSnapshot({ badgesApplied: calc.badgesApplied, company: calc.company, closer: calc.closer, fee: calc.fee })
+      await prisma.dealFeeSnapshot.create({ data: { dealId, ...snap } })
+      if (calc.fee.marginAdjusted && calc.fee.log) {
+        await prisma.dealRound.create({ data: { dealId, kind: 'NOTA', authorRole: 'SISTEMA', note: calc.fee.log } })
+      }
+    }
+    if (isBadgesEnabled(deal.organization.enabledModules)) {
+      await recalcBadge('COMPANY', deal.organizationId)
+      if (deal.closerId) await recalcBadge('CLOSER', deal.closerId)
+    }
+  } catch (e) {
+    console.error('Badges: erro ao congelar fee/recalcular', e)
+  }
+}
+
+/** Rotina diária: recalcula todas as empresas com o módulo ligado e os closers das mesas delas. */
+export async function recalcAllBadges(now = new Date()) {
+  const orgs = await prisma.organization.findMany({ where: { enabledModules: { has: BADGES_MODULE } }, select: { id: true } })
+  const orgIds = orgs.map(o => o.id)
+  const closerRows = await prisma.deal.findMany({ where: { organizationId: { in: orgIds }, closerId: { not: null } }, select: { closerId: true }, distinct: ['closerId'] })
+  const closerIds = closerRows.map(r => r.closerId!).filter(Boolean)
+  let changes = 0
+  for (const id of orgIds) if ((await recalcBadge('COMPANY', id, now)).type !== 'NONE') changes++
+  for (const id of closerIds) if ((await recalcBadge('CLOSER', id, now)).type !== 'NONE') changes++
+  return { organizations: orgIds.length, closers: closerIds.length, changes }
+}
