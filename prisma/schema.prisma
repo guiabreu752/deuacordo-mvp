@@ -55,6 +55,7 @@ model Organization {
   users          UsersOnOrganizations[]
   deals          Deal[]
   costBreakdowns CostBreakdown[]
+  costSettings   OrgCostSettings?
 
   @@map("organizations")
 }
@@ -107,10 +108,34 @@ model Deal {
 
   zopa DealZopa?
 
+  // Análise de custo (AI Breakdown) usada para abrir a mesa, prazo e motivo de encerramento
+  costBreakdownId String?
+  dueDate         DateTime?
+  closedReason    String?
+
+  rounds DealRound[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@map("deals")
+}
+
+// Histórico da mesa: propostas, contrapropostas, notas e mudanças de status.
+// Valores unitários. authorRole: EMPRESA | CLOSER | SISTEMA.
+model DealRound {
+  id         String  @id @default(cuid())
+  dealId     String
+  deal       Deal    @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  kind       String  // ABERTURA | PROPOSTA | CONTRAPROPOSTA | NOTA | APROVADA | CANCELADA | PUBLICADA
+  authorRole String
+  unitPrice  Float?
+  note       String?
+  createdById String?
+  createdAt  DateTime @default(now())
+
+  @@index([dealId, createdAt])
+  @@map("deal_rounds")
 }
 
 // Zona de Acordo Possível (ZOPA) da mesa. Confidencial: só a empresa dona da mesa vê.
@@ -155,6 +180,18 @@ model DealZopa {
 // MÓDULO 2: AI BREAKDOWN / DEUACORDO BREAKDOWN (MVP)
 // --------------------------------------
 
+// Custos fixos e banco de insumos da empresa (compartilhados por todas as fichas).
+model OrgCostSettings {
+  id             String       @id @default(cuid())
+  organizationId String       @unique
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fixedCostsJson   String @db.Text @default("[]")
+  rawMaterialsJson String @db.Text @default("[]")
+  updatedAt      DateTime     @updatedAt
+
+  @@map("org_cost_settings")
+}
+
 model CostBreakdown {
   id           String @id @default(cuid())
   productName  String // Nome do produto/serviço analisado
@@ -167,6 +204,10 @@ model CostBreakdown {
   currentMarkup    Float @default(0)
   targetProfit     Float @default(0)
   targetMarkup     Float @default(0)
+
+  // Premissas da ficha
+  projectedVolume Float @default(100) // unidades por mês
+  taxRatePct      Float @default(0)   // imposto sobre a venda, em %
 
   // Estrutura flexível de blocos customizáveis armazenada em JSON
   blocksJson String @db.Text @default("[]")

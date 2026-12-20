@@ -13,12 +13,6 @@ const inputCls =
   'w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/15'
 const labelCls = 'mb-1.5 block text-xs font-semibold text-slate-600'
 
-const MODULOS = [
-  { name: 'AI Breakdown', href: '/dashboard/ai-breakdown', desc: 'Decomponha o preço do fornecedor em custos e margem.' },
-  { name: 'Pulse', href: '/pulse', desc: 'Notícias e indicadores de mercado que mexem nos seus custos.' },
-  { name: 'Academy', href: '/academy', desc: 'Livros e cursos para negociar com mais método.' },
-]
-
 export default function DashboardHubPage() {
   const router = useRouter()
   const [user, setUser]               = useState<User | null>(null)
@@ -164,7 +158,8 @@ export default function DashboardHubPage() {
     }
   }
 
-  const totalSavingGeral = deals.reduce((acc, d) => acc + (d.savingValue || 0), 0)
+  const totalSavingGeral = deals.filter(d => d.status === 'APPROVED').reduce((acc, d) => acc + (d.savingValue || 0), 0)
+  const savingEmAprovacao = deals.filter(d => d.status === 'PENDING_APPROVAL').reduce((acc, d) => acc + (d.savingValue || 0), 0)
   const totalMesasAtivas = deals.filter(d => d.status === 'IN_NEGOTIATION').length
   const totalConcluidas  = deals.filter(d => d.status === 'APPROVED').length
 
@@ -217,9 +212,15 @@ export default function DashboardHubPage() {
         )}
 
         {/* Números principais */}
-        <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <Stat tone="brand" label="Saving acumulado" value={brl(totalSavingGeral)} hint="Economia homologada nas suas mesas" />
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Stat tone="brand" label="Saving confirmado" value={brl(totalSavingGeral)} hint="Só propostas aprovadas" />
           <Stat label="Em negociação" value={String(totalMesasAtivas)} hint="mesas abertas agora" />
+          <Stat
+            tone={pendentes > 0 ? 'warn' : 'default'}
+            label="Aguardando aprovação"
+            value={String(pendentes)}
+            hint={savingEmAprovacao > 0 ? `${brl(savingEmAprovacao)} em propostas` : 'propostas prontas'}
+          />
           <Stat label="Concluídas" value={String(totalConcluidas)} hint="acordos fechados" />
         </section>
 
@@ -276,8 +277,10 @@ export default function DashboardHubPage() {
                         </div>
                         <div className="text-right">
                           <p className="text-sm font-semibold text-slate-900">{brl((deal.targetValue || 0) * qty)}</p>
-                          <p className={`text-xs ${(deal.savingValue || 0) > 0 ? 'font-semibold text-emerald-700' : 'text-slate-400'}`}>
-                            {(deal.savingValue || 0) > 0 ? `Saving ${brl(deal.savingValue)}` : 'Sem saving ainda'}
+                          <p className={`text-xs ${(deal.savingValue || 0) > 0 && (deal.status === 'APPROVED' || deal.status === 'PENDING_APPROVAL') ? 'font-semibold text-emerald-700' : 'text-slate-400'}`}>
+                            {(deal.savingValue || 0) > 0 && (deal.status === 'APPROVED' || deal.status === 'PENDING_APPROVAL')
+                              ? `Saving ${brl(deal.savingValue)}`
+                              : 'Sem saving ainda'}
                           </p>
                         </div>
                         <StatusPill status={deal.status} />
@@ -290,21 +293,26 @@ export default function DashboardHubPage() {
           </div>
         </section>
 
-        {/* Módulos */}
+        {/* Fluxo */}
         <section>
-          <h2 className="mb-3 text-lg font-bold tracking-tight text-slate-900">Módulos</h2>
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {MODULOS.map(m => (
-              <Link
-                key={m.name}
-                href={m.href}
-                className="group rounded-3xl bg-white p-6 ring-1 ring-slate-200 transition hover:ring-emerald-600/40"
-              >
-                <h3 className="text-base font-bold text-slate-900">{m.name}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{m.desc}</p>
-                <p className="mt-4 text-sm font-semibold text-emerald-700 group-hover:underline">Abrir ›</p>
-              </Link>
-            ))}
+          <h2 className="mb-3 text-lg font-bold tracking-tight text-slate-900">Como usar</h2>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Link href="/dashboard/ai-breakdown" className="group rounded-3xl bg-white p-6 ring-1 ring-slate-200 transition hover:ring-emerald-600/40">
+              <p className="text-sm font-semibold text-emerald-700">1. AI Breakdown</p>
+              <h3 className="mt-1 text-lg font-bold text-slate-900">Descubra quanto o produto custa de verdade</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                Monte a ficha de custos, defina o custo alvo de cada bloco e veja o preço que vale buscar.
+              </p>
+              <p className="mt-4 text-sm font-semibold text-emerald-700 group-hover:underline">Abrir AI Breakdown ›</p>
+            </Link>
+            <Link href="/dashboard/empresa" className="group rounded-3xl bg-white p-6 ring-1 ring-slate-200 transition hover:ring-emerald-600/40">
+              <p className="text-sm font-semibold text-emerald-700">2. Deal Desk</p>
+              <h3 className="mt-1 text-lg font-bold text-slate-900">Negocie com prazo, histórico e aprovação</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                Abra a mesa direto da análise, acompanhe propostas e contrapropostas e aprove o saving.
+              </p>
+              <p className="mt-4 text-sm font-semibold text-emerald-700 group-hover:underline">Abrir Deal Desk ›</p>
+            </Link>
           </div>
         </section>
 

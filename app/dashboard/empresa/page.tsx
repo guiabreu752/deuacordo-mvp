@@ -9,7 +9,10 @@ import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import type { User } from '@supabase/supabase-js'
-import { getDealsByUser, createDeal, aprovarSaving } from '@/app/actions/deals'
+import {
+  getDealsByUser, createDeal, aprovarSaving, contraproporMesa, cancelarMesa,
+  publicarMesa, definirPrazo, registrarNota, getDealRounds,
+} from '@/app/actions/deals'
 import { registerCompanyOnDemand, getCompanyData } from '@/app/actions/user'
 import AppShell, { Spinner, Stat, StatusPill, PrimaryButton, brl } from '@/app/components/AppShell'
 
@@ -42,6 +45,7 @@ interface FormNovaMesa {
   categoria: string
   requisitosCloser: string
   visibilidade: 'PUBLICA' | 'PRIVADA'
+  rascunho: boolean
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -99,7 +103,7 @@ function GraficoTemporal({ mesas }: { mesas: any[] }) {
         const md = new Date(m.createdAt)
         return `${md.getFullYear()}-${String(md.getMonth() + 1).padStart(2, '0')}` === key
       })
-      return { key, label, saving: doMes.reduce((s, m) => s + (m.savingValue ?? 0), 0), count: doMes.length }
+      return { key, label, saving: doMes.filter(m => m.status === 'APPROVED').reduce((s, m) => s + (m.savingValue ?? 0), 0), count: doMes.length }
     })
   }, [mesas])
 
@@ -111,7 +115,7 @@ function GraficoTemporal({ mesas }: { mesas: any[] }) {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="text-base font-bold tracking-tight text-slate-900">Saving por mês</h2>
-          <p className="text-[13px] text-slate-500">Últimos 6 meses, pela data de abertura da mesa</p>
+          <p className="text-[13px] text-slate-500">Saving confirmado nos últimos 6 meses, pela data de abertura da mesa</p>
         </div>
         {total > 0 && <p className="text-lg font-bold text-emerald-700">{brl(total)}</p>}
       </div>
@@ -153,7 +157,7 @@ function ModalNovaMesa({ onClose, onSalvar, salvando }: {
   const [form, setForm] = useState<FormNovaMesa>({
     produto: '', quantidade: '1', unidade: 'un', baseline: '', preco_alvo: '', prazo: '15',
     modeloAcordo: 'SAVING_20', categoria: 'Embalagens de Papelão e Ondulados',
-    requisitosCloser: '', visibilidade: 'PUBLICA',
+    requisitosCloser: '', visibilidade: 'PUBLICA', rascunho: false,
   })
   const [erroLocal, setErroLocal] = useState('')
   const set = (k: keyof FormNovaMesa) => (v: string) => setForm(p => ({ ...p, [k]: v }))
@@ -169,6 +173,10 @@ function ModalNovaMesa({ onClose, onSalvar, salvando }: {
   async function submit() {
     if (!form.produto.trim()) { setErroLocal('Informe o produto ou insumo.'); return }
     if (!form.baseline) { setErroLocal('Informe o preço atual pago por unidade.'); return }
+    const a = parseFloat(form.baseline.replace(',', '.')) || 0
+    const b = parseFloat(form.preco_alvo.replace(',', '.')) || 0
+    if (a <= 0) { setErroLocal('O preço atual deve ser maior que zero.'); return }
+    if (b > 0 && b >= a) { setErroLocal('O preço alvo deve ser menor que o preço atual.'); return }
     setErroLocal('')
     await onSalvar(form)
   }
@@ -302,6 +310,16 @@ function ModalNovaMesa({ onClose, onSalvar, salvando }: {
                 </div>
               </fieldset>
 
+              <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-white p-4 ring-1 ring-slate-200">
+                <input type="checkbox" checked={form.rascunho}
+                  onChange={e => setForm(p => ({ ...p, rascunho: e.target.checked }))}
+                  className="mt-1 accent-emerald-700" />
+                <span>
+                  <span className="block text-sm font-semibold text-slate-900">Salvar como rascunho</span>
+                  <span className="block text-[13px] text-slate-500">A mesa só fica visível para os Closers quando você publicar.</span>
+                </span>
+              </label>
+
               <div className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
                 <p className="text-sm font-semibold text-slate-900">Protocolo duplo-cego</p>
                 <p className="mt-1 text-[13px] leading-relaxed text-slate-600">
@@ -335,7 +353,7 @@ function ModalNovaMesa({ onClose, onSalvar, salvando }: {
                 type="button" onClick={submit} disabled={salvando}
                 className="flex-[2] rounded-full bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-60"
               >
-                {salvando ? 'Abrindo mesa…' : 'Abrir mesa'}
+                {salvando ? 'Salvando…' : form.rascunho ? 'Salvar rascunho' : 'Abrir mesa'}
               </button>
             )}
           </div>
@@ -346,20 +364,89 @@ function ModalNovaMesa({ onClose, onSalvar, salvando }: {
 }
 
 // ─────────────────────────────────────────────────────────────
+// PRAZOS
+// ─────────────────────────────────────────────────────────────
+const ABERTAS = ['DRAFT', 'IN_NEGOTIATION', 'PENDING_APPROVAL']
+
+function prazoInfo(m: any): { label: string; tone: 'late' | 'soon' | 'ok'; days: number } | null {
+  if (!m?.dueDate || !ABERTAS.includes(m.status)) return null
+  const days = Math.ceil((new Date(m.dueDate).getTime() - Date.now()) / 86_400_000)
+  if (days < 0) return { label: `Atrasada há ${Math.abs(days)} dia${Math.abs(days) > 1 ? 's' : ''}`, tone: 'late', days }
+  if (days === 0) return { label: 'Vence hoje', tone: 'soon', days }
+  if (days <= 3) return { label: `Vence em ${days} dia${days > 1 ? 's' : ''}`, tone: 'soon', days }
+  return { label: `${days} dias`, tone: 'ok', days }
+}
+
+function PrazoChip({ mesa }: { mesa: any }) {
+  const p = prazoInfo(mesa)
+  if (!p) return null
+  const cls = p.tone === 'late' ? 'bg-red-50 text-red-700' : p.tone === 'soon' ? 'bg-amber-50 text-amber-800' : 'bg-slate-100 text-slate-600'
+  return <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${cls}`}>{p.label}</span>
+}
+
+// ─────────────────────────────────────────────────────────────
 // MODAL: DETALHE DA MESA
 // ─────────────────────────────────────────────────────────────
-function ModalDetalhes({ mesa, onClose, onAprovar, aprovando }: {
-  mesa: any; onClose: () => void
-  onAprovar: (id: string) => Promise<void>
-  aprovando: boolean
+const ROUND_LABEL: Record<string, string> = {
+  ABERTURA: 'Mesa criada',
+  PUBLICADA: 'Mesa publicada',
+  PROPOSTA: 'Proposta do Closer',
+  CONTRAPROPOSTA: 'Contraproposta da empresa',
+  NOTA: 'Nota',
+  APROVADA: 'Proposta aprovada',
+  CANCELADA: 'Mesa cancelada',
+}
+
+type Acao = 'contraproposta' | 'cancelar' | null
+
+function ModalDetalhes({ mesa, onClose, onChanged }: {
+  mesa: any
+  onClose: () => void
+  onChanged: () => Promise<void>
 }) {
+  const [rounds, setRounds] = useState<any[]>([])
+  const [acao, setAcao] = useState<Acao>(null)
+  const [texto, setTexto] = useState('')
+  const [preco, setPreco] = useState('')
+  const [nota, setNota] = useState('')
+  const [ocupado, setOcupado] = useState(false)
+  const [erro, setErro] = useState('')
+
   const qty = mesa.quantity || 1
-  const targetUnit = mesa.targetValue ?? 0
-  const targetTotal = targetUnit * qty
-  const saving = mesa.savingValue ?? 0
+  const baselineUnit = mesa.targetValue ?? 0
+  const baselineTotal = baselineUnit * qty
+  const aberta = ABERTAS.includes(mesa.status)
+  const temProposta = mesa.status === 'PENDING_APPROVAL' || mesa.status === 'APPROVED'
+  const saving = temProposta ? (mesa.savingValue ?? 0) : 0
   const fee = saving * 0.2
   const liquido = saving - fee
-  const pctSaving = targetTotal > 0 ? ((saving / targetTotal) * 100).toFixed(1) : '0'
+  const pctSaving = baselineTotal > 0 ? ((saving / baselineTotal) * 100).toFixed(1) : '0'
+  const metaUnit = mesa.currentValue && mesa.currentValue < baselineUnit ? mesa.currentValue : null
+  const metaSaving = metaUnit ? (baselineUnit - metaUnit) * qty : 0
+
+  const carregarRounds = useCallback(async () => {
+    const r = await getDealRounds(mesa.id)
+    if (r.success && r.data) setRounds(r.data)
+  }, [mesa.id])
+
+  useEffect(() => {
+    let vivo = true
+    getDealRounds(mesa.id).then(r => { if (vivo && r.success && r.data) setRounds(r.data) })
+    return () => { vivo = false }
+  }, [mesa.id])
+
+  async function executar(fn: () => Promise<{ success: boolean; error?: string }>, fechar = false) {
+    setOcupado(true); setErro('')
+    const r = await fn()
+    setOcupado(false)
+    if (!r.success) { setErro(r.error || 'Não foi possível concluir.'); return }
+    setAcao(null); setTexto(''); setPreco(''); setNota('')
+    await onChanged()
+    if (fechar) onClose()
+    else await carregarRounds()
+  }
+
+  const parsePreco = () => parseFloat(preco.replace(',', '.')) || undefined
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={onClose}>
@@ -372,7 +459,10 @@ function ModalDetalhes({ mesa, onClose, onAprovar, aprovando }: {
             <div className="min-w-0">
               <p className="font-mono text-xs font-semibold tracking-wider text-slate-400">#{mesa.id.slice(0, 8).toUpperCase()}</p>
               <h2 className="mt-1 text-xl font-bold leading-snug tracking-tight text-slate-900">{mesa.title}</h2>
-              <div className="mt-2"><StatusPill status={mesa.status} /></div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <StatusPill status={mesa.status} />
+                <PrazoChip mesa={mesa} />
+              </div>
             </div>
             <button
               type="button" onClick={onClose} aria-label="Fechar"
@@ -387,19 +477,23 @@ function ModalDetalhes({ mesa, onClose, onAprovar, aprovando }: {
         <div className="flex-1 space-y-4 overflow-y-auto p-6">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {[
-              { label: `Baseline (${qty}×)`, value: brl(targetTotal), sub: `${brl(targetUnit)} por un.` },
-              { label: 'Saving gerado', value: saving > 0 ? brl(saving) : '—', sub: saving > 0 ? `${pctSaving}% do baseline` : 'Em negociação', brand: true },
-              { label: 'Ganho líquido', value: saving > 0 ? brl(liquido) : '—', sub: saving > 0 ? `Após fee de ${brl(fee)}` : '—' },
+              { label: `Baseline (${qty}×)`, value: brl(baselineTotal), sub: `${brl(baselineUnit)} por un.` },
+              temProposta
+                ? { label: 'Saving da proposta', value: brl(saving), sub: `${pctSaving}% do baseline`, brand: true }
+                : { label: 'Meta de saving', value: metaSaving > 0 ? brl(metaSaving) : '—', sub: metaUnit ? `Alvo ${brl(metaUnit)} por un.` : 'Sem preço alvo', brand: true },
+              temProposta
+                ? { label: 'Ganho líquido', value: brl(liquido), sub: `Após fee de ${brl(fee)}` }
+                : { label: 'Prazo', value: mesa.dueDate ? new Date(mesa.dueDate).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) : '—', sub: prazoInfo(mesa)?.label ?? 'Sem prazo' },
             ].map(c => (
               <div key={c.label} className="rounded-2xl bg-slate-50 p-4">
                 <p className="text-xs font-medium text-slate-500">{c.label}</p>
-                <p className={`mt-1 text-lg font-bold tracking-tight ${c.brand ? 'text-emerald-700' : 'text-slate-900'}`}>{c.value}</p>
+                <p className={`mt-1 text-lg font-bold tracking-tight ${'brand' in c && c.brand ? 'text-emerald-700' : 'text-slate-900'}`}>{c.value}</p>
                 <p className="mt-0.5 text-xs text-slate-400">{c.sub}</p>
               </div>
             ))}
           </div>
 
-          {saving > 0 && (
+          {temProposta && (
             <div className="rounded-2xl bg-emerald-50 p-4 ring-1 ring-emerald-200">
               <p className="text-xs font-semibold text-emerald-800">Divisão do saving</p>
               <dl className="mt-2 space-y-1.5 text-sm">
@@ -410,40 +504,82 @@ function ModalDetalhes({ mesa, onClose, onAprovar, aprovando }: {
             </div>
           )}
 
-          <dl className="divide-y divide-slate-100 rounded-2xl ring-1 ring-slate-200">
-            {[
-              { label: 'Aberta em', value: new Date(mesa.createdAt).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' }) },
-              { label: 'Quantidade', value: `${qty} unidade(s)` },
-              mesa.categoria ? { label: 'Categoria', value: mesa.categoria } : null,
-            ].filter(Boolean).map(row => row && (
-              <div key={row.label} className="flex justify-between gap-4 px-4 py-3 text-sm">
-                <dt className="text-slate-500">{row.label}</dt>
-                <dd className="text-right font-semibold text-slate-900">{row.value}</dd>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Link href={`/dashboard/mesas/${mesa.id}/zopa`}
+              className="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 ring-1 ring-slate-200 transition hover:ring-emerald-600">
+              <span>
+                <span className="block text-sm font-semibold text-slate-900">ZOPA da mesa</span>
+                <span className="block text-[13px] text-slate-500">Faixa de acordo e limite</span>
+              </span>
+              <span className="text-lg font-bold text-emerald-700" aria-hidden="true">›</span>
+            </Link>
+            {mesa.costBreakdownId && (
+              <Link href="/dashboard/ai-breakdown"
+                className="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 ring-1 ring-slate-200 transition hover:ring-emerald-600">
+                <span>
+                  <span className="block text-sm font-semibold text-slate-900">Análise de custo</span>
+                  <span className="block text-[13px] text-slate-500">Mesa aberta pelo AI Breakdown</span>
+                </span>
+                <span className="text-lg font-bold text-emerald-700" aria-hidden="true">›</span>
+              </Link>
+            )}
+          </div>
+
+          {/* Ações */}
+          {erro && <p className="rounded-xl bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200">{erro}</p>}
+
+          {mesa.status === 'DRAFT' && (
+            <div className="rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200">
+              <p className="text-sm font-semibold text-slate-900">Rascunho</p>
+              <p className="mt-0.5 text-[13px] text-slate-500">Ainda não visível para os Closers.</p>
+              <div className="mt-3">
+                <PrimaryButton disabled={ocupado} onClick={() => executar(() => publicarMesa(mesa.id))}>
+                  {ocupado ? 'Publicando…' : 'Publicar mesa'}
+                </PrimaryButton>
               </div>
-            ))}
-          </dl>
+            </div>
+          )}
 
-          <Link href={`/dashboard/mesas/${mesa.id}/zopa`}
-            className="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3.5 ring-1 ring-slate-200 transition hover:ring-emerald-600">
-            <span>
-              <span className="block text-sm font-semibold text-slate-900">Calcular a ZOPA da mesa</span>
-              <span className="block text-[13px] text-slate-500">Faixa de acordo, preço de abertura e limite para sair</span>
-            </span>
-            <span className="text-lg font-bold text-emerald-700" aria-hidden="true">›</span>
-          </Link>
-
-          {mesa.status === 'PENDING_APPROVAL' && (
+          {mesa.status === 'PENDING_APPROVAL' && acao !== 'contraproposta' && (
             <div className="rounded-2xl bg-emerald-900 p-5 text-white">
               <p className="text-base font-bold">Proposta pronta para aprovação</p>
               <p className="mt-1 text-sm text-emerald-100">
                 Economia de <strong>{pctSaving}%</strong>. Ganho líquido depois do fee: <strong>{brl(liquido)}</strong>.
               </p>
-              <button
-                type="button" onClick={() => onAprovar(mesa.id)} disabled={aprovando}
-                className="mt-4 w-full rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-emerald-900 transition hover:bg-emerald-50 disabled:opacity-60"
-              >
-                {aprovando ? 'Confirmando…' : 'Aprovar e confirmar saving'}
-              </button>
+              <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                <button
+                  type="button" disabled={ocupado} onClick={() => executar(() => aprovarSaving(mesa.id), true)}
+                  className="flex-1 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-emerald-900 transition hover:bg-emerald-50 disabled:opacity-60"
+                >
+                  {ocupado ? 'Confirmando…' : 'Aprovar saving'}
+                </button>
+                <button
+                  type="button" disabled={ocupado} onClick={() => { setAcao('contraproposta'); setErro('') }}
+                  className="flex-1 rounded-full bg-emerald-800 px-5 py-2.5 text-sm font-semibold text-white ring-1 ring-emerald-600 transition hover:bg-emerald-700"
+                >
+                  Contrapropor
+                </button>
+              </div>
+            </div>
+          )}
+
+          {acao === 'contraproposta' && (
+            <div className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-slate-300">
+              <p className="text-sm font-semibold text-slate-900">Contraproposta</p>
+              <div>
+                <label className={labelCls}>Novo preço por unidade (opcional)</label>
+                <input value={preco} onChange={e => setPreco(e.target.value)} inputMode="decimal" placeholder={`Menor que ${brl(baselineUnit)}`} className={inputCls} />
+              </div>
+              <div>
+                <label className={labelCls}>Motivo</label>
+                <textarea value={texto} onChange={e => setTexto(e.target.value)} rows={3} className={`${inputCls} resize-none`} placeholder="Ex: o prazo de pagamento não atende, buscamos mais 2%." />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setAcao(null)} className="rounded-full px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">Voltar</button>
+                <PrimaryButton disabled={ocupado} onClick={() => executar(() => contraproporMesa(mesa.id, { note: texto, counterUnitPrice: parsePreco() }))}>
+                  {ocupado ? 'Enviando…' : 'Enviar contraproposta'}
+                </PrimaryButton>
+              </div>
             </div>
           )}
 
@@ -451,6 +587,80 @@ function ModalDetalhes({ mesa, onClose, onAprovar, aprovando }: {
             <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-center text-sm font-semibold text-emerald-800 ring-1 ring-emerald-200">
               Saving de {brl(liquido)} confirmado.
             </p>
+          )}
+
+          {mesa.status === 'REJECTED' && mesa.closedReason && (
+            <p className="rounded-2xl bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">
+              <strong>Motivo do cancelamento:</strong> {mesa.closedReason}
+            </p>
+          )}
+
+          {/* Histórico */}
+          <div>
+            <h3 className="mb-2 text-sm font-bold text-slate-900">Histórico da mesa</h3>
+            {rounds.length === 0 ? (
+              <p className="text-[13px] text-slate-400">Sem registros ainda.</p>
+            ) : (
+              <ol className="relative space-y-4 border-l border-slate-200 pl-5">
+                {rounds.map(r => (
+                  <li key={r.id} className="relative">
+                    <span className={`absolute -left-[25px] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-white ${
+                      r.kind === 'APROVADA' ? 'bg-emerald-600' : r.kind === 'CANCELADA' ? 'bg-red-500' : r.authorRole === 'CLOSER' ? 'bg-blue-500' : 'bg-slate-400'
+                    }`} />
+                    <p className="text-sm font-semibold text-slate-900">
+                      {ROUND_LABEL[r.kind] ?? r.kind}
+                      {r.unitPrice ? <span className="ml-2 font-bold text-emerald-700">{brl(r.unitPrice)}/un.</span> : null}
+                    </p>
+                    {r.note && <p className="text-[13px] text-slate-600">{r.note}</p>}
+                    <p className="text-xs text-slate-400">
+                      {new Date(r.createdAt).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )}
+
+            {aberta && (
+              <div className="mt-4 flex gap-2">
+                <input value={nota} onChange={e => setNota(e.target.value)} placeholder="Adicionar nota à mesa" className={inputCls} />
+                <button
+                  type="button" disabled={ocupado || !nota.trim()}
+                  onClick={() => executar(() => registrarNota(mesa.id, nota))}
+                  className="rounded-full bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-40"
+                >
+                  Salvar
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Gestão da mesa */}
+          {aberta && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+              <button
+                type="button" disabled={ocupado}
+                onClick={() => executar(() => definirPrazo(mesa.id, 7))}
+                className="text-sm font-semibold text-slate-600 hover:text-slate-900"
+              >
+                Prazo: 7 dias a partir de hoje
+              </button>
+              {acao === 'cancelar' ? (
+                <div className="flex w-full flex-col gap-2 sm:flex-row">
+                  <input value={texto} onChange={e => setTexto(e.target.value)} placeholder="Motivo do cancelamento" className={inputCls} />
+                  <button
+                    type="button" disabled={ocupado}
+                    onClick={() => executar(() => cancelarMesa(mesa.id, texto), true)}
+                    className="rounded-full bg-red-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:opacity-60"
+                  >
+                    Cancelar mesa
+                  </button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => { setAcao('cancelar'); setTexto(''); setErro('') }} className="text-sm font-semibold text-red-600 hover:text-red-700">
+                  Cancelar mesa
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -466,6 +676,8 @@ const FILTROS: { key: string; label: string }[] = [
   { key: 'IN_NEGOTIATION', label: 'Em negociação' },
   { key: 'PENDING_APPROVAL', label: 'Aguardando aprovação' },
   { key: 'APPROVED', label: 'Concluídas' },
+  { key: 'DRAFT', label: 'Rascunhos' },
+  { key: 'REJECTED', label: 'Canceladas' },
 ]
 
 export default function DashboardEmpresaPage() {
@@ -479,7 +691,6 @@ export default function DashboardEmpresaPage() {
   const [modalNova, setModalNova]     = useState(false)
   const [salvando, setSalvando]       = useState(false)
   const [mesaDetalhe, setMesaDetalhe] = useState<any | null>(null)
-  const [aprovando, setAprovando]     = useState(false)
   const [saindo, setSaindo]           = useState(false)
   const [filtro, setFiltro]           = useState('ALL')
   const [busca, setBusca]             = useState('')
@@ -531,14 +742,14 @@ export default function DashboardEmpresaPage() {
     if (!user) return
     setSalvando(true)
     try {
-      const orgId = user.user_metadata?.organizationId || 'default-org-id'
-      const res   = await createDeal({
-        title:          form.produto.trim(),
-        quantity:       parseInt(form.quantidade) || 1,
-        targetValue:    parseFloat(form.baseline.replace(',', '.')) || 0,
-        currentValue:   parseFloat(form.preco_alvo.replace(',', '.')) || 0,
-        organizationId: orgId,
-        createdById:    user.id,
+      const res = await createDeal({
+        title:       form.produto.trim(),
+        quantity:    parseInt(form.quantidade) || 1,
+        targetValue: parseFloat(form.baseline.replace(',', '.')) || 0,
+        currentValue: parseFloat(form.preco_alvo.replace(',', '.')) || 0,
+        description: form.requisitosCloser.trim() || undefined,
+        dueInDays:   parseInt(form.prazo) || 15,
+        draft:       form.rascunho,
       })
       if (!res.success) throw new Error(res.error)
       await buscarDadosEmpresaEMesas(user.id)
@@ -548,27 +759,38 @@ export default function DashboardEmpresaPage() {
     } finally { setSalvando(false) }
   }
 
-  async function handleAprovarMesa(mesaId: string) {
-    if (!user) return
-    setAprovando(true)
-    try {
-      const res = await aprovarSaving(mesaId)
-      if (!res.success) throw new Error(res.error)
-      await buscarDadosEmpresaEMesas(user.id)
-      setMesaDetalhe(null)
-    } catch (err: unknown) {
-      setErroFetch(err instanceof Error ? err.message : 'Erro ao aprovar mesa.')
-    } finally { setAprovando(false) }
+  async function recarregar() {
+    if (user) await buscarDadosEmpresaEMesas(user.id)
+    // mantém o detalhe aberto sincronizado com os dados novos
+    setMesaDetalhe((atual: any) => atual)
   }
 
   // ── Métricas ───────────────────────────────────────────────
-  const totalSaving   = mesas.reduce((s, m) => s + (m.savingValue ?? 0), 0)
-  const totalBaseline = mesas.reduce((s, m) => s + ((m.targetValue ?? 0) * (m.quantity || 1)), 0)
+  // Saving confirmado = só propostas aprovadas. Propostas em aprovação aparecem à parte.
+  const aprovadas     = mesas.filter(m => m.status === 'APPROVED')
+  const totalSaving   = aprovadas.reduce((s, m) => s + (m.savingValue ?? 0), 0)
+  const totalBaseline = aprovadas.reduce((s, m) => s + ((m.targetValue ?? 0) * (m.quantity || 1)), 0)
+  const savingEmAprovacao = mesas.filter(m => m.status === 'PENDING_APPROVAL').reduce((s, m) => s + (m.savingValue ?? 0), 0)
+  const metaAberta    = mesas.filter(m => m.status === 'IN_NEGOTIATION')
+    .reduce((s, m) => s + (m.currentValue && m.currentValue < (m.targetValue ?? 0) ? ((m.targetValue ?? 0) - m.currentValue) * (m.quantity || 1) : 0), 0)
   const mesasAtivas   = mesas.filter(m => m.status === 'IN_NEGOTIATION').length
   const mesasAgAprv   = mesas.filter(m => m.status === 'PENDING_APPROVAL').length
-  const mesasConc     = mesas.filter(m => m.status === 'APPROVED').length
+  const mesasConc     = aprovadas.length
   const taxaMedia     = totalBaseline > 0 ? (totalSaving / totalBaseline * 100) : 0
   const liquidoTotal  = totalSaving * 0.80
+
+  // Fila "precisa da sua ação", em ordem de urgência
+  const pendencias = mesas
+    .map(m => {
+      const p = prazoInfo(m)
+      if (m.status === 'PENDING_APPROVAL') return { mesa: m, peso: 0, texto: 'Proposta aguardando sua aprovação', tom: 'warn' as const }
+      if (p?.tone === 'late') return { mesa: m, peso: 1, texto: p.label, tom: 'late' as const }
+      if (p?.tone === 'soon') return { mesa: m, peso: 2, texto: p.label, tom: 'warn' as const }
+      if (m.status === 'DRAFT') return { mesa: m, peso: 3, texto: 'Rascunho: publique para os Closers verem', tom: 'info' as const }
+      return null
+    })
+    .filter((x): x is NonNullable<typeof x> => x !== null)
+    .sort((a, b) => a.peso - b.peso)
 
   if (carregando) return <Spinner />
 
@@ -606,28 +828,43 @@ export default function DashboardEmpresaPage() {
           </div>
         )}
 
-        {mesasAgAprv > 0 && (
-          <button
-            type="button" onClick={() => setFiltro('PENDING_APPROVAL')}
-            className="flex w-full items-center justify-between gap-4 rounded-2xl bg-amber-50 px-5 py-4 text-left ring-1 ring-amber-200 transition hover:bg-amber-100/70"
-          >
-            <span>
-              <span className="block text-sm font-semibold text-amber-900">
-                {mesasAgAprv} {mesasAgAprv > 1 ? 'propostas aguardam' : 'proposta aguarda'} a sua aprovação
-              </span>
-              <span className="block text-xs text-amber-800">Abra a mesa, confira o saving e confirme.</span>
-            </span>
-            <span className="text-sm font-semibold text-amber-900">Ver ›</span>
-          </button>
+        {pendencias.length > 0 && (
+          <section className="rounded-3xl bg-white p-5 ring-1 ring-slate-200 sm:p-6">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold tracking-tight text-slate-900">Precisa da sua ação</h2>
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">{pendencias.length}</span>
+            </div>
+            <ul className="mt-3 divide-y divide-slate-100">
+              {pendencias.slice(0, 5).map(({ mesa, texto, tom }) => (
+                <li key={mesa.id}>
+                  <button
+                    type="button" onClick={() => setMesaDetalhe(mesa)}
+                    className="flex w-full items-center gap-3 py-3 text-left transition hover:bg-slate-50"
+                  >
+                    <span className={`h-2 w-2 flex-shrink-0 rounded-full ${tom === 'late' ? 'bg-red-500' : tom === 'warn' ? 'bg-amber-500' : 'bg-slate-400'}`} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-slate-900">{mesa.title}</span>
+                      <span className={`block text-xs ${tom === 'late' ? 'font-semibold text-red-600' : 'text-slate-500'}`}>{texto}</span>
+                    </span>
+                    <span className="text-sm font-semibold text-emerald-700">Abrir ›</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {pendencias.length > 5 && <p className="mt-1 text-xs text-slate-400">e mais {pendencias.length - 5}…</p>}
+          </section>
         )}
 
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Stat
-            tone="brand" label="Saving acumulado" value={brl(totalSaving)}
-            hint={totalSaving > 0 ? `Líquido ${brl(liquidoTotal)} · média ${taxaMedia.toFixed(1)}%` : 'Aparece quando uma mesa for aprovada'}
+            tone="brand" label="Saving confirmado" value={brl(totalSaving)}
+            hint={totalSaving > 0 ? `Líquido ${brl(liquidoTotal)} · média ${taxaMedia.toFixed(1)}%` : 'Conta só propostas aprovadas'}
           />
-          <Stat label="Em negociação" value={String(mesasAtivas)} hint="mesas abertas agora" />
-          <Stat tone={mesasAgAprv > 0 ? 'warn' : 'default'} label="Aguardando aprovação" value={String(mesasAgAprv)} hint="propostas prontas" />
+          <Stat label="Em negociação" value={String(mesasAtivas)} hint={metaAberta > 0 ? `Meta de ${brl(metaAberta)}` : 'mesas abertas agora'} />
+          <Stat
+            tone={mesasAgAprv > 0 ? 'warn' : 'default'} label="Aguardando aprovação" value={String(mesasAgAprv)}
+            hint={savingEmAprovacao > 0 ? `${brl(savingEmAprovacao)} em propostas` : 'propostas prontas'}
+          />
           <Stat label="Concluídas" value={String(mesasConc)} hint="savings confirmados" />
         </section>
 
@@ -694,11 +931,14 @@ export default function DashboardEmpresaPage() {
                         </div>
                         <div className="w-32 text-right">
                           <p className="text-[11px] text-slate-400">Ganho líquido</p>
-                          <p className={`text-sm font-semibold ${saving > 0 ? 'text-emerald-700' : 'text-slate-300'}`}>
-                            {saving > 0 ? brl(saving * 0.8) : '—'}
+                          <p className={`text-sm font-semibold ${saving > 0 && (mesa.status === 'APPROVED' || pendente) ? 'text-emerald-700' : 'text-slate-300'}`}>
+                            {saving > 0 && (mesa.status === 'APPROVED' || pendente) ? brl(saving * 0.8) : '—'}
                           </p>
                         </div>
-                        <div className="w-44"><StatusPill status={mesa.status} /></div>
+                        <div className="flex w-52 flex-wrap items-center gap-1.5">
+                          <StatusPill status={mesa.status} />
+                          <PrazoChip mesa={mesa} />
+                        </div>
                         <span className="hidden text-lg text-slate-300 sm:block" aria-hidden="true">›</span>
                       </button>
                     </li>
@@ -711,7 +951,14 @@ export default function DashboardEmpresaPage() {
       </div>
 
       {modalNova && <ModalNovaMesa onClose={() => setModalNova(false)} onSalvar={criarMesa} salvando={salvando} />}
-      {mesaDetalhe && <ModalDetalhes mesa={mesaDetalhe} onClose={() => setMesaDetalhe(null)} onAprovar={handleAprovarMesa} aprovando={aprovando} />}
+      {mesaDetalhe && (
+        <ModalDetalhes
+          key={mesaDetalhe.id}
+          mesa={mesas.find(m => m.id === mesaDetalhe.id) ?? mesaDetalhe}
+          onClose={() => setMesaDetalhe(null)}
+          onChanged={recarregar}
+        />
+      )}
     </AppShell>
   )
 }

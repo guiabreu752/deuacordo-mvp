@@ -2,48 +2,38 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
 import { supabase } from '@/lib/supabase'
 import type { User } from '@supabase/supabase-js'
 import {
   getBreakdownsByOrganization,
   saveCostBreakdown,
   deleteCostBreakdown,
+  getCostSettings,
+  saveCostSettings,
   BreakdownBlockItem,
   SubItem,
 } from '@/app/actions/breakdown'
+import { createDealFromBreakdown } from '@/app/actions/deals'
 import { getUserProfileState } from '@/app/actions/user'
+import { suggestTargetPrice, totalCurrent, totalTarget, blockCurrent } from '@/lib/breakdown-calc'
+import AppShell, { Spinner as PageSpinner } from '@/app/components/AppShell'
 
 // ── DESIGN SYSTEM B2B DEUACORDO (TOKENS EXECUTIVOS) ──
 const TOKENS = {
-  bgApp: '#020617',
-  bgSidebar: '#0F172A',
-  bgCard: '#1E293B',
-  bgCardElevated: '#334155',
-  primary: '#10B981', // Verde Neon / Elétrico
-  primaryHover: '#059669',
-  primaryLight: 'rgba(16, 185, 129, 0.1)',
-  textMain: '#F8FAFC',
-  textMuted: '#94A3B8',
-  border: '#334155',
-  borderLight: '#475569',
-  danger: '#EF4444',
-  dangerLight: 'rgba(239, 68, 68, 0.1)',
+  bgApp: '#F8FAFC',
+  bgSidebar: '#FFFFFF',
+  bgCard: '#FFFFFF',
+  bgCardElevated: '#F1F5F9',
+  primary: '#047857',
+  primaryHover: '#065F46',
+  primaryLight: 'rgba(4, 120, 87, 0.08)',
+  textMain: '#0F172A',
+  textMuted: '#64748B',
+  border: '#E2E8F0',
+  borderLight: '#CBD5E1',
+  danger: '#DC2626',
+  dangerLight: 'rgba(220, 38, 38, 0.08)',
 }
-
-const ECOSSISTEMA_PRODUTOS = [
-  { id: 'deal-desk',    name: 'Deal Desk',     icon: '🤝', active: true,  href: '/dashboard' },
-  { id: 'ai-breakdown', name: 'AI Breakdown',  icon: '🤖', active: true,  href: '/dashboard/ai-breakdown' },
-  { id: 'auction',      name: 'Auction',       icon: '⚡', active: false, href: '#' },
-  { id: 'benchmark',    name: 'Benchmark',     icon: '📊', active: false, href: '#' },
-  { id: 'legal',        name: 'Legal',         icon: '⚖️', active: false, href: '#' },
-  { id: 'risk',         name: 'Risk',          icon: '🛡️', active: false, href: '#' },
-  { id: 'matrix',       name: 'Matrix',        icon: '📐', active: false, href: '#' },
-  { id: 'pulse',        name: 'Pulse',         icon: '📈', active: true,  href: '/pulse' },
-  { id: 'route',        name: 'Route',         icon: '🔀', active: false, href: '#' },
-  { id: 'club',         name: 'Club',          icon: '💎', active: false, href: '#' },
-  { id: 'academy',      name: 'Academy',       icon: '🎓', active: true,  href: '/academy' },
-]
 
 const UNIDADES_MEDIDA = [
   { label: 'kg', code: 'kg' },
@@ -132,6 +122,15 @@ export default function AiBreakdownPage() {
   ])
 
   const [customCategory, setCustomCategory] = useState('')
+  const [aviso, setAviso] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null)
+  const [salvandoAjustes, setSalvandoAjustes] = useState(false)
+  const [mesaModal, setMesaModal] = useState(false)
+  const [mesaBaseId, setMesaBaseId] = useState<string | null>(null)
+  const [mesaQtd, setMesaQtd] = useState('')
+  const [mesaPrazo, setMesaPrazo] = useState('15')
+  const [mesaAlvo, setMesaAlvo] = useState('')
+  const [mesaRascunho, setMesaRascunho] = useState(false)
+  const [criandoMesa, setCriandoMesa] = useState(false)
 
   const initData = useCallback(async (uid: string) => {
     try {
@@ -141,17 +140,28 @@ export default function AiBreakdownPage() {
       if (!targetOrgId) targetOrgId = uid
       setOrgId(targetOrgId)
 
-      const savedFC = localStorage.getItem(`deuacordo_fc_${targetOrgId}`)
-      if (savedFC) setFixedCosts(JSON.parse(savedFC))
-      else setFixedCosts([{ id: '1', name: 'Sede Administrativa / Infraestrutura', value: 8500 }])
-
-      const savedRM = localStorage.getItem(`deuacordo_rm_${targetOrgId}`)
-      if (savedRM) setRawMaterials(JSON.parse(savedRM))
-      else setRawMaterials([
-        { id: '1', name: 'Aço Inox 304 (Chapa)', price: 28.50, unit: 'kg' },
-        { id: '2', name: 'Mão de Obra Operador CNC', price: 45.00, unit: 'h' },
-        { id: '3', name: 'Embalagem Reforçada', price: 3.20, unit: 'un' }
-      ])
+      // Custos fixos e insumos moram no banco, compartilhados por todos os dispositivos.
+      // Quem já tinha dados só neste navegador tem o conteúdo importado uma única vez.
+      const settings = await getCostSettings(targetOrgId)
+      if (settings.success && settings.exists) {
+        setFixedCosts(settings.fixedCosts)
+        setRawMaterials(settings.rawMaterials)
+      } else {
+        let fc: FixedCost[] = []
+        let rm: RawMaterial[] = []
+        try {
+          const lf = localStorage.getItem(`deuacordo_fc_${targetOrgId}`)
+          const lr = localStorage.getItem(`deuacordo_rm_${targetOrgId}`)
+          if (lf) fc = JSON.parse(lf)
+          if (lr) rm = JSON.parse(lr)
+        } catch { /* armazenamento indisponível */ }
+        setFixedCosts(fc)
+        setRawMaterials(rm)
+        if (fc.length || rm.length) {
+          const saved = await saveCostSettings({ fixedCosts: fc, rawMaterials: rm })
+          if (saved.success) setAviso({ tipo: 'ok', texto: 'Importamos os custos fixos e insumos deste navegador para a sua conta.' })
+        }
+      }
 
       const res = await getBreakdownsByOrganization(targetOrgId)
       if (res.success && res.data) {
@@ -194,19 +204,8 @@ export default function AiBreakdownPage() {
   }, [selectedRmId, subQty, subUnit, subScrapRate, rawMaterials, subName])
 
   function getSavedVolume(b: any): number {
-    const dbVol = b?.projectedVolume ?? b?.projected_volume ?? b?.volume
-    if (dbVol !== undefined && dbVol !== null) {
-      const parsed = Number(dbVol)
-      if (!isNaN(parsed) && parsed > 0) return parsed
-    }
-    if (b?.id) {
-      const localVol = localStorage.getItem(`deuacordo_vol_${b.id}`)
-      if (localVol) {
-        const parsedLocal = Number(localVol)
-        if (!isNaN(parsedLocal) && parsedLocal > 0) return parsedLocal
-      }
-    }
-    return 100
+    const v = Number(b?.projectedVolume)
+    return Number.isFinite(v) && v > 0 ? v : 100
   }
 
   function loadBreakdownIntoForm(b: any) {
@@ -218,6 +217,7 @@ export default function AiBreakdownPage() {
     setProjectedVolume(String(vol))
     
     setMarkupPercent(b.currentMarkup ? b.currentMarkup.toFixed(1) : '')
+    setTaxRateOnSales(String(b.taxRatePct ?? 0))
     if (Array.isArray(b.blocks)) setBlocks(b.blocks)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -235,8 +235,14 @@ export default function AiBreakdownPage() {
     ])
   }
 
-  const persistFC = (data: FixedCost[]) => { setFixedCosts(data); if (orgId) localStorage.setItem(`deuacordo_fc_${orgId}`, JSON.stringify(data)) }
-  const persistRM = (data: RawMaterial[]) => { setRawMaterials(data); if (orgId) localStorage.setItem(`deuacordo_rm_${orgId}`, JSON.stringify(data)) }
+  async function gravarAjustes(fc: FixedCost[], rm: RawMaterial[]) {
+    setSalvandoAjustes(true)
+    const r = await saveCostSettings({ fixedCosts: fc, rawMaterials: rm })
+    setSalvandoAjustes(false)
+    if (!r.success) setAviso({ tipo: 'erro', texto: r.error || 'Não foi possível salvar. Tente de novo.' })
+  }
+  const persistFC = (data: FixedCost[]) => { setFixedCosts(data); void gravarAjustes(data, rawMaterials) }
+  const persistRM = (data: RawMaterial[]) => { setRawMaterials(data); void gravarAjustes(fixedCosts, data) }
 
   // Gestão de Custos Fixos
   function handleAddFixedCost() {
@@ -427,57 +433,49 @@ export default function AiBreakdownPage() {
 
   function handleRemoveBlock(id: string) { setBlocks(prev => prev.filter(b => b.id !== id)) }
 
-  async function handleSave(e: React.FormEvent) {
-    e.preventDefault()
+  async function handleSave(e?: React.FormEvent) {
+    e?.preventDefault()
     const activeOrgId = orgId || user?.id
-    if (!activeOrgId) return alert('Sessão expirada. Faça login novamente.')
+    if (!activeOrgId) { setAviso({ tipo: 'erro', texto: 'Sessão expirada. Faça login novamente.' }); return }
     const price = parseFloat(sellingPrice) || 0
-    if (!productName.trim() || price <= 0) return alert('Informe o nome do produto e um preço de venda válido.')
+    if (!productName.trim() || price <= 0) {
+      setAviso({ tipo: 'erro', texto: 'Informe o nome do produto e um preço de venda maior que zero.' })
+      return
+    }
 
     const numericVol = parseFloat(projectedVolume) || 100
 
     setSalvando(true)
-    
     const res = await saveCostBreakdown({
       id: selectedId || undefined,
       productName: productName.trim(),
-      product_name: productName.trim(),
       sellingPrice: price,
-      selling_price: price,
       projectedVolume: numericVol,
-      projected_volume: numericVol,
-      volume: numericVol,
+      taxRatePct: parseFloat(taxRateOnSales) || 0,
       blocks,
       organizationId: activeOrgId,
-      organization_id: activeOrgId,
-    } as any)
-
+    })
     setSalvando(false)
 
     if (res.success) {
       const savedId = res.data?.id || selectedId
-      if (savedId) {
-        localStorage.setItem(`deuacordo_vol_${savedId}`, String(numericVol))
-      }
-
       const updated = await getBreakdownsByOrganization(activeOrgId)
       if (updated.success && updated.data) {
         setBreakdowns(updated.data)
         const newlySaved = updated.data.find((item: any) => item.id === savedId) || res.data
-        loadBreakdownIntoForm({ ...newlySaved, projectedVolume: numericVol })
+        loadBreakdownIntoForm(newlySaved)
       }
-      alert('Ficha Técnica e volume salvos com sucesso!')
+      setAviso({ tipo: 'ok', texto: 'Análise salva.' })
     } else {
-      alert(res.error || 'Erro ao salvar breakdown.')
+      setAviso({ tipo: 'erro', texto: res.error || 'Erro ao salvar a análise.' })
     }
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Deseja excluir esta análise?')) return
+    if (!confirm('Excluir esta análise? Mesas já abertas a partir dela continuam existindo.')) return
     const activeOrgId = orgId || user?.id
     const res = await deleteCostBreakdown(id)
     if (res.success && activeOrgId) {
-      localStorage.removeItem(`deuacordo_vol_${id}`)
       const updated = await getBreakdownsByOrganization(activeOrgId)
       if (updated.success && updated.data) {
         setBreakdowns(updated.data)
@@ -488,108 +486,112 @@ export default function AiBreakdownPage() {
 
   const nomeUsuario = (user?.user_metadata?.nome_completo as string | undefined)?.split(' ')[0] ?? user?.email?.split('@')[0] ?? 'Executivo'
 
-  if (carregando) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: TOKENS.bgApp, color: TOKENS.textMain }}>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ width: 40, height: 40, border: `3px solid ${TOKENS.border}`, borderTopColor: TOKENS.primary, borderRadius: '50%', margin: '0 auto 16px', animation: 'spin 0.8s linear infinite' }} />
-          <p style={{ color: TOKENS.textMuted, fontWeight: 600, fontSize: 14 }}>Carregando Inteligência de Custos...</p>
-        </div>
-      </div>
-    )
+  if (carregando) return <PageSpinner />
+
+  // Meta de negociação da ficha em edição (valores por unidade)
+  const metaForm = suggestTargetPrice({ sellingPrice: livePrice, blocks })
+  const savedForMesa = breakdowns.find(x => x.id === mesaBaseId)
+  const metaSalva = savedForMesa
+    ? suggestTargetPrice({ sellingPrice: Number(savedForMesa.sellingPrice) || 0, blocks: savedForMesa.blocks || [] })
+    : null
+
+  function abrirModalMesa(b: any) {
+    const m = suggestTargetPrice({ sellingPrice: Number(b.sellingPrice) || 0, blocks: b.blocks || [] })
+    if (!m.targetPrice) {
+      setAviso({ tipo: 'erro', texto: m.reason || 'Defina o custo alvo para abrir a mesa.' })
+      return
+    }
+    setMesaBaseId(b.id)
+    setMesaQtd(String(getSavedVolume(b)))
+    setMesaAlvo(String(m.targetPrice))
+    setMesaPrazo('15')
+    setMesaRascunho(false)
+    setMesaModal(true)
+  }
+
+  async function confirmarMesa() {
+    if (!savedForMesa) return
+    setCriandoMesa(true)
+    const res = await createDealFromBreakdown({
+      breakdownId: savedForMesa.id,
+      quantity: parseInt(mesaQtd) || 1,
+      dueInDays: parseInt(mesaPrazo) || 15,
+      targetUnitPrice: parseFloat(mesaAlvo.replace(',', '.')) || undefined,
+      draft: mesaRascunho,
+    })
+    setCriandoMesa(false)
+    if (res.success) router.push('/dashboard/empresa')
+    else setAviso({ tipo: 'erro', texto: res.error || 'Não foi possível abrir a mesa.' })
+    setMesaModal(false)
   }
 
   return (
     <>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;700&display=swap');
-        
-        * { box-sizing: border-box; }
-        body { margin: 0; padding: 0; background: ${TOKENS.bgApp}; color: ${TOKENS.textMain}; font-family: 'Inter', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-        
-        .font-mono { font-family: 'JetBrains Mono', monospace; }
-        
-        ::-webkit-scrollbar { width: 8px; height: 8px; }
-        ::-webkit-scrollbar-track { background: ${TOKENS.bgApp}; }
-        ::-webkit-scrollbar-thumb { background: ${TOKENS.border}; border-radius: 4px; }
+        .font-mono { font-family: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace; font-variant-numeric: tabular-nums; }
 
-        .card { background: ${TOKENS.bgCard}; border: 1px solid ${TOKENS.border}; border-radius: 16px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.2); }
+        .card { background: ${TOKENS.bgCard}; border-radius: 24px; box-shadow: 0 0 0 1px ${TOKENS.border}; }
         .card-header { padding: 20px 24px; border-bottom: 1px solid ${TOKENS.border}; }
         .card-body { padding: 24px; }
-        
-        .input-b2b { background: ${TOKENS.bgApp}; border: 1px solid ${TOKENS.border}; color: ${TOKENS.textMain}; border-radius: 8px; padding: 10px 14px; font-size: 13px; font-weight: 500; outline: none; transition: all 0.2s; width: 100%; }
-        .input-b2b:focus { border-color: ${TOKENS.primary}; box-shadow: 0 0 0 1px ${TOKENS.primary}; }
-        
-        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s; padding: 10px 16px; border: none; }
-        .btn-primary { background: ${TOKENS.primary}; color: ${TOKENS.bgApp}; }
-        .btn-primary:hover { background: ${TOKENS.primaryHover}; transform: translateY(-1px); }
-        .btn-outline { background: transparent; border: 1px solid ${TOKENS.border}; color: ${TOKENS.textMain}; }
-        .btn-outline:hover { background: ${TOKENS.bgCardElevated}; border-color: ${TOKENS.borderLight}; }
-        .btn-ghost { background: transparent; color: ${TOKENS.textMuted}; padding: 6px 10px; }
-        .btn-ghost:hover { background: ${TOKENS.bgCardElevated}; color: ${TOKENS.textMain}; }
-        .btn-danger { background: ${TOKENS.dangerLight}; color: ${TOKENS.danger}; border: 1px solid rgba(239, 68, 68, 0.2); }
 
-        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
-        .kpi-card { background: ${TOKENS.bgApp}; border: 1px solid ${TOKENS.border}; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; justify-content: center; position: relative; overflow: hidden; }
+        .input-b2b { background: #fff; border: 1px solid ${TOKENS.border}; color: ${TOKENS.textMain}; border-radius: 12px; padding: 10px 14px; font-size: 13px; font-weight: 500; outline: none; transition: all 0.15s; width: 100%; }
+        .input-b2b:focus { border-color: ${TOKENS.primary}; box-shadow: 0 0 0 3px rgba(4,120,87,0.12); }
+
+        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 980px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.15s; padding: 10px 18px; border: none; }
+        .btn:disabled { opacity: .55; cursor: not-allowed; }
+        .btn-primary { background: ${TOKENS.primary}; color: #fff; }
+        .btn-primary:hover:not(:disabled) { background: ${TOKENS.primaryHover}; }
+        .btn-outline { background: #fff; border: 1px solid ${TOKENS.borderLight}; color: ${TOKENS.textMain}; }
+        .btn-outline:hover:not(:disabled) { background: ${TOKENS.bgCardElevated}; }
+        .btn-ghost { background: transparent; color: ${TOKENS.textMuted}; padding: 6px 10px; border: none; cursor: pointer; border-radius: 8px; }
+        .btn-ghost:hover { background: ${TOKENS.bgCardElevated}; color: ${TOKENS.textMain}; }
+        .btn-danger { background: ${TOKENS.dangerLight}; color: ${TOKENS.danger}; border: 1px solid rgba(220, 38, 38, 0.2); }
+
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px; }
+        .kpi-card { background: ${TOKENS.bgApp}; border-radius: 16px; padding: 16px; display: flex; flex-direction: column; justify-content: center; position: relative; overflow: hidden; }
         .kpi-card::before { content: ''; position: absolute; top: 0; left: 0; width: 4px; height: 100%; background: ${TOKENS.border}; }
         .kpi-card.positive::before { background: ${TOKENS.primary}; }
         .kpi-card.negative::before { background: ${TOKENS.danger}; }
 
         .bom-table { width: 100%; border-collapse: collapse; margin-top: 12px; }
         .bom-table th { text-align: left; padding: 8px 12px; font-size: 11px; font-weight: 700; color: ${TOKENS.textMuted}; border-bottom: 1px solid ${TOKENS.border}; text-transform: uppercase; letter-spacing: 0.05em; }
-        .bom-table td { padding: 10px 12px; font-size: 13px; color: ${TOKENS.textMain}; border-bottom: 1px solid ${TOKENS.borderLight}; }
+        .bom-table td { padding: 10px 12px; font-size: 13px; color: ${TOKENS.textMain}; border-bottom: 1px solid ${TOKENS.border}; }
         .bom-table tr:last-child td { border-bottom: none; }
-        
-        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .bd-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 24px; margin-bottom: 24px; }
+        .bd-scroll { overflow-x: auto; }
       `}</style>
 
-      <div style={{ display: 'flex', minHeight: '100vh' }}>
-        
-        {/* SIDEBAR LATERAL */}
-        <aside style={{ width: 280, background: TOKENS.bgSidebar, borderRight: `1px solid ${TOKENS.border}`, display: 'flex', flexDirection: 'column', position: 'fixed', top: 0, bottom: 0, zIndex: 100 }}>
-          <div style={{ padding: '24px', borderBottom: `1px solid ${TOKENS.border}` }}>
-            <Link href="/dashboard" style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none' }}>
-              <img src="/logo.png" alt="Logo" style={{ height: 28, objectFit: 'contain' }} onError={(e) => e.currentTarget.style.display = 'none'} />
-              <span style={{ fontWeight: 800, fontSize: 18, color: TOKENS.textMain, letterSpacing: '-0.02em' }}>
-                DeuAcordo<span style={{ color: TOKENS.primary }}>.com</span>
-              </span>
-            </Link>
-          </div>
-
-          <div style={{ padding: '24px 16px', overflowY: 'auto', flex: 1 }}>
-            <p style={{ fontSize: 11, fontWeight: 700, color: TOKENS.textMuted, letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 12, paddingLeft: 8 }}>Finance & Supply</p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {ECOSSISTEMA_PRODUTOS.map(p => (
-                <div key={p.id} onClick={() => p.active && router.push(p.href)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: 8, background: p.id === 'ai-breakdown' ? TOKENS.primaryLight : 'transparent', color: p.id === 'ai-breakdown' ? TOKENS.primary : TOKENS.textMuted, fontSize: 13, fontWeight: p.id === 'ai-breakdown' ? 700 : 500, cursor: p.active ? 'pointer' : 'default', transition: 'all 0.2s' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><span style={{ fontSize: 16 }}>{p.icon}</span><span>{p.name}</span></div>
-                  {p.active ? p.id === 'ai-breakdown' && <div style={{ width: 6, height: 6, borderRadius: '50%', background: TOKENS.primary }} /> : <span style={{ fontSize: 9, background: TOKENS.border, color: TOKENS.textMuted, padding: '2px 6px', borderRadius: 4, fontWeight: 700 }}>SOON</span>}
-                </div>
-              ))}
+      <AppShell
+        active="breakdown"
+        userName={nomeUsuario}
+        userEmail={user?.email}
+        onLogout={async () => { await supabase.auth.signOut(); router.replace('/login') }}
+        title="AI Breakdown"
+        subtitle="Custo real do produto e preço alvo para a negociação"
+        actions={
+          <>
+            <button type="button" onClick={resetForm} className="btn btn-outline">Nova análise</button>
+            <button type="button" onClick={() => handleSave()} disabled={salvando} className="btn btn-primary">{salvando ? 'Salvando…' : 'Salvar análise'}</button>
+          </>
+        }
+      >
+        <div>
+          {aviso && (
+            <div
+              role="status"
+              style={{
+                marginBottom: 20, padding: '12px 16px', borderRadius: 16, fontSize: 13, fontWeight: 600,
+                display: 'flex', justifyContent: 'space-between', gap: 12,
+                background: aviso.tipo === 'ok' ? '#ECFDF5' : '#FEF2F2',
+                color: aviso.tipo === 'ok' ? '#065F46' : '#991B1B',
+                boxShadow: `0 0 0 1px ${aviso.tipo === 'ok' ? '#A7F3D0' : '#FECACA'}`,
+              }}
+            >
+              <span>{aviso.texto}</span>
+              <button type="button" onClick={() => setAviso(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', fontWeight: 700 }}>✕</button>
             </div>
-          </div>
-
-          <div style={{ padding: '16px 24px', borderTop: `1px solid ${TOKENS.border}`, background: 'rgba(0,0,0,0.2)' }}>
-            <p style={{ fontSize: 13, fontWeight: 700, color: TOKENS.textMain, margin: 0 }}>{nomeUsuario}</p>
-            <p style={{ fontSize: 11, color: TOKENS.textMuted, margin: 0 }}>CFO / Supply Director</p>
-          </div>
-        </aside>
-
-        {/* CONTEÚDO PRINCIPAL */}
-        <div style={{ marginLeft: 280, flex: 1, padding: '40px 48px' }}>
-          
-          <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '32px' }}>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <span style={{ background: TOKENS.primaryLight, color: TOKENS.primary, fontSize: 11, fontWeight: 800, padding: '4px 12px', borderRadius: 20, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Cost Engineering & Margin Intelligence</span>
-              </div>
-              <h1 style={{ fontSize: 32, fontWeight: 800, margin: 0, letterSpacing: '-0.03em' }}>DeuAcordo Breakdown</h1>
-              <p style={{ fontSize: 14, color: TOKENS.textMuted, margin: '8px 0 0', maxWidth: 600 }}>Decomposição técnica de insumos, custeio de absorção e inteligência de margem em tempo real para tomada de decisão B2B.</p>
-            </div>
-            <div style={{ display: 'flex', gap: 12 }}>
-              <button type="button" onClick={resetForm} className="btn btn-outline">+ Novo Breakdown</button>
-              <button type="button" onClick={handleSave} disabled={salvando} className="btn btn-primary">{salvando ? 'Processando...' : 'Salvar no Portfólio'}</button>
-            </div>
-          </header>
+          )}
 
           {/* DASHBOARD DE KPIs CONSOLIDADO DO PORTFÓLIO (INCLUI CUSTOS DE INSUMOS) */}
           <section className="card" style={{ marginBottom: '32px' }}>
@@ -637,7 +639,7 @@ export default function AiBreakdownPage() {
           </section>
 
           {/* FORMULÁRIOS DE ENTRADA (CUSTOS FIXOS, PARÂMETROS COMERCIAIS & BANCO DE INSUMOS) */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '32px', marginBottom: '32px' }}>
+          <div className="bd-two">
             
             {/* 1. CUSTOS FIXOS (OPEX) */}
             <section className="card">
@@ -709,11 +711,11 @@ export default function AiBreakdownPage() {
           <section className="card" style={{ marginBottom: '32px' }}>
             <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h2 style={{ fontSize: 15, margin: 0, fontWeight: 700 }}>📦 Banco Global de Insumos & Matérias-Primas</h2>
-              <span style={{ fontSize: 12, color: TOKENS.textMuted }}>{rawMaterials.length} Insumos Cadastrados</span>
+              <span style={{ fontSize: 12, color: TOKENS.textMuted }}>{salvandoAjustes ? 'Salvando…' : `${rawMaterials.length} insumos · salvo na sua conta`}</span>
             </div>
             <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               {/* Adicionar Insumo */}
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr auto', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
                 <input type="text" className="input-b2b" placeholder="Nome do Insumo / Matéria-Prima (Ex: Carne Bovina 180g)" value={newRmName} onChange={e => setNewRmName(e.target.value)} />
                 <input type="number" step="0.01" className="input-b2b" placeholder="Preço (R$)" value={newRmPrice} onChange={e => setNewRmPrice(e.target.value)} />
                 <select className="input-b2b" value={newRmUnit} onChange={e => setNewRmUnit(e.target.value)}>
@@ -723,7 +725,7 @@ export default function AiBreakdownPage() {
               </div>
 
               {/* Tabela de Insumos Cadastrados com Edição Inline */}
-              <div style={{ overflowX: 'auto', background: TOKENS.bgApp, borderRadius: 8, border: `1px solid ${TOKENS.border}` }}>
+              <div className="bd-scroll" style={{ background: TOKENS.bgApp, borderRadius: 8, border: `1px solid ${TOKENS.border}` }}>
                 <table className="bom-table">
                   <thead>
                     <tr>
@@ -811,7 +813,25 @@ export default function AiBreakdownPage() {
                       </div>
                     )}
                     <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
-                      <span className="font-mono" style={{ fontSize: 14, fontWeight: 800 }}>Total: {brl(b.currentCost || 0)}</span>
+                      <span className="font-mono" style={{ fontSize: 14, fontWeight: 800 }}>Atual: {brl(blockCurrent(b))}</span>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 600, color: TOKENS.textMuted }}>
+                        Alvo
+                        <input
+                          type="number" step="0.01" min="0" className="input-b2b"
+                          style={{ width: 100, padding: '6px 8px' }}
+                          placeholder={blockCurrent(b).toFixed(2)}
+                          value={b.targetCost ? b.targetCost : ''}
+                          onChange={e => {
+                            const v = parseFloat(e.target.value)
+                            setBlocks(prev => prev.map(x => x.id === b.id ? { ...x, targetCost: Number.isFinite(v) && v > 0 ? v : 0 } : x))
+                          }}
+                        />
+                      </label>
+                      {b.targetCost > 0 && blockCurrent(b) > b.targetCost && (
+                        <span style={{ fontSize: 11, fontWeight: 700, color: TOKENS.primary, background: TOKENS.primaryLight, padding: '3px 8px', borderRadius: 12 }}>
+                          −{pct(((blockCurrent(b) - b.targetCost) / blockCurrent(b)) * 100)}
+                        </span>
+                      )}
                       <button onClick={() => handleRemoveBlock(b.id)} className="btn-ghost" style={{ color: TOKENS.danger }}>✕</button>
                     </div>
                   </div>
@@ -837,7 +857,7 @@ export default function AiBreakdownPage() {
                             <td style={{ textAlign: 'right' }}><button onClick={() => handleRemoveSubItem(b.id, sub.id)} className="btn-ghost" style={{ color: TOKENS.danger }}>✕</button></td>
                           </tr>
                         ))}
-                        <tr style={{ background: 'rgba(255,255,255,0.02)' }}>
+                        <tr style={{ background: TOKENS.bgApp }}>
                           <td>
                             <div style={{ display: 'flex', gap: 8 }}>
                               <select value={selectedRmId} onChange={e => setSelectedRmId(e.target.value)} className="input-b2b" style={{ padding: '6px' }}>
@@ -864,6 +884,60 @@ export default function AiBreakdownPage() {
                   </div>
                 </div>
               ))}
+            </div>
+          </section>
+
+          {/* META DE NEGOCIAÇÃO */}
+          <section className="card" style={{ marginBottom: '32px' }}>
+            <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <h2 style={{ fontSize: 15, margin: 0, fontWeight: 700 }}>4. Meta de negociação</h2>
+              <span style={{ fontSize: 12, color: TOKENS.textMuted }}>Por unidade, desta ficha</span>
+            </div>
+            <div className="card-body">
+              <div className="kpi-grid">
+                <div className="kpi-card">
+                  <span style={{ fontSize: 11, fontWeight: 700, color: TOKENS.textMuted, textTransform: 'uppercase' }}>Custo atual</span>
+                  <p className="font-mono" style={{ fontSize: 22, fontWeight: 800, margin: '8px 0 0' }}>{brl(totalCurrent(blocks))}</p>
+                </div>
+                <div className="kpi-card">
+                  <span style={{ fontSize: 11, fontWeight: 700, color: TOKENS.textMuted, textTransform: 'uppercase' }}>Custo alvo</span>
+                  <p className="font-mono" style={{ fontSize: 22, fontWeight: 800, margin: '8px 0 0' }}>{brl(totalTarget(blocks))}</p>
+                </div>
+                <div className={`kpi-card ${metaForm.potential > 0 ? 'positive' : ''}`}>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: TOKENS.textMuted, textTransform: 'uppercase' }}>Economia por unidade</span>
+                  <p className="font-mono" style={{ fontSize: 22, fontWeight: 800, margin: '8px 0 0', color: metaForm.potential > 0 ? TOKENS.primary : TOKENS.textMain }}>{brl(metaForm.potential)}</p>
+                  <span style={{ fontSize: 12, color: TOKENS.textMuted }}>{brl(metaForm.potential * liveVol)} por mês no volume projetado</span>
+                </div>
+                <div className={`kpi-card ${metaForm.targetPrice ? 'positive' : ''}`}>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: TOKENS.textMuted, textTransform: 'uppercase' }}>Preço alvo sugerido</span>
+                  <p className="font-mono" style={{ fontSize: 22, fontWeight: 800, margin: '8px 0 0', color: metaForm.targetPrice ? TOKENS.primary : TOKENS.textMuted }}>
+                    {metaForm.targetPrice ? brl(metaForm.targetPrice) : '—'}
+                  </p>
+                  {metaForm.targetPrice && <span style={{ fontSize: 12, color: TOKENS.textMuted }}>{pct(metaForm.savingPct)} abaixo do preço atual</span>}
+                </div>
+              </div>
+
+              {!metaForm.targetPrice && metaForm.reason && (
+                <p style={{ fontSize: 13, color: TOKENS.textMuted, margin: '16px 0 0' }}>{metaForm.reason}</p>
+              )}
+              {curTotalCost > livePrice && livePrice > 0 && (
+                <p style={{ fontSize: 13, color: TOKENS.danger, fontWeight: 600, margin: '12px 0 0' }}>
+                  Atenção: o custo total ({brl(curTotalCost)}) está acima do preço de venda ({brl(livePrice)}).
+                </p>
+              )}
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: 20 }}>
+                <button
+                  type="button" className="btn btn-primary"
+                  disabled={!selectedId || !metaForm.targetPrice}
+                  onClick={() => { const b = breakdowns.find(x => x.id === selectedId); if (b) abrirModalMesa(b) }}
+                >
+                  Abrir mesa no Deal Desk
+                </button>
+                <span style={{ fontSize: 12, color: TOKENS.textMuted }}>
+                  {!selectedId ? 'Salve a análise para poder abrir a mesa.' : 'A mesa usa a última versão salva da análise.'}
+                </span>
+              </div>
             </div>
           </section>
 
@@ -937,6 +1011,9 @@ export default function AiBreakdownPage() {
                           </div>
 
                           <div style={{ display: 'flex', gap: 8 }}>
+                            <button onClick={() => abrirModalMesa(b)} className="btn btn-primary" style={{ padding: '6px 12px', fontSize: 12 }}>
+                              Abrir mesa
+                            </button>
                             <button onClick={() => loadBreakdownIntoForm(b)} className="btn btn-outline" style={{ padding: '6px 12px', fontSize: 12 }}>
                               Abrir / Editar
                             </button>
@@ -997,7 +1074,50 @@ export default function AiBreakdownPage() {
           </section>
 
         </div>
-      </div>
+
+        {mesaModal && savedForMesa && (
+          <div style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(15,23,42,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+            <div className="card" style={{ width: '100%', maxWidth: 480, padding: 28, boxShadow: '0 25px 60px rgba(0,0,0,.25)' }}>
+              <h3 style={{ margin: 0, fontSize: 20, fontWeight: 800, letterSpacing: '-0.02em' }}>Abrir mesa no Deal Desk</h3>
+              <p style={{ margin: '6px 0 18px', fontSize: 13, color: TOKENS.textMuted }}>
+                {savedForMesa.productName}. Preço atual de {brl(Number(savedForMesa.sellingPrice) || 0)} por unidade.
+              </p>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: TOKENS.textMuted, marginBottom: 6 }}>Quantidade a negociar</label>
+                  <input type="number" min="1" className="input-b2b" value={mesaQtd} onChange={e => setMesaQtd(e.target.value)} />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: TOKENS.textMuted, marginBottom: 6 }}>Prazo (dias)</label>
+                  <input type="number" min="1" max="120" className="input-b2b" value={mesaPrazo} onChange={e => setMesaPrazo(e.target.value)} />
+                </div>
+                <div style={{ gridColumn: 'span 2' }}>
+                  <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: TOKENS.textMuted, marginBottom: 6 }}>Preço alvo por unidade (R$)</label>
+                  <input type="number" step="0.01" className="input-b2b" value={mesaAlvo} onChange={e => setMesaAlvo(e.target.value)} />
+                  {metaSalva?.targetPrice && (
+                    <p style={{ margin: '6px 0 0', fontSize: 12, color: TOKENS.textMuted }}>
+                      Sugestão da análise: {brl(metaSalva.targetPrice)} ({pct(metaSalva.savingPct)} abaixo do preço atual).
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '16px 0 0', fontSize: 13, fontWeight: 600 }}>
+                <input type="checkbox" checked={mesaRascunho} onChange={e => setMesaRascunho(e.target.checked)} />
+                Salvar como rascunho (não visível para os Closers)
+              </label>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 22 }}>
+                <button type="button" className="btn btn-outline" onClick={() => setMesaModal(false)}>Cancelar</button>
+                <button type="button" className="btn btn-primary" disabled={criandoMesa} onClick={confirmarMesa}>
+                  {criandoMesa ? 'Abrindo…' : mesaRascunho ? 'Salvar rascunho' : 'Abrir mesa'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </AppShell>
     </>
   )
 }

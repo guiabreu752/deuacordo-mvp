@@ -3,6 +3,7 @@
 import { prisma } from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
 import { authErrorMessage, isOrgMember, requireUser, resolveUserOrgId } from '@/lib/auth'
+import { totalCurrent, totalTarget } from '@/lib/breakdown-calc'
 
 export interface SubItem {
   id: string
@@ -24,9 +25,14 @@ export interface SaveCostBreakdownDTO {
   id?: string
   productName: string
   sellingPrice: number
+  projectedVolume?: number // unidades por mês
+  taxRatePct?: number      // imposto sobre a venda, em %
   blocks: BreakdownBlockItem[]
   organizationId?: string
 }
+
+export interface FixedCostItem { id: string; name: string; value: number }
+export interface RawMaterialItem { id: string; name: string; price: number; unit: string }
 
 // 1. Buscar todos os Breakdowns por Organização
 export async function getBreakdownsByOrganization(organizationIdInput?: string) {
@@ -64,21 +70,18 @@ export async function saveCostBreakdown(data: SaveCostBreakdownDTO) {
       return { success: false, error: 'Informe um preço de venda válido.' }
     }
 
-    // Calcular custos
-    const totalCurrentCost = data.blocks.reduce((acc, b) => {
-      if (b.subItems && b.subItems.length > 0) {
-        return acc + b.subItems.reduce((sAcc, sub) => sAcc + (Number(sub.totalCost) || 0), 0)
-      }
-      return acc + (Number(b.currentCost) || 0)
-    }, 0)
-
-    const totalTargetCost = data.blocks.reduce((acc, b) => acc + (Number(b.targetCost) || 0), 0)
+    // Custos por unidade. Bloco sem alvo informado mantém o custo atual como alvo.
+    const totalCurrentCost = totalCurrent(data.blocks)
+    const totalTargetCost = totalTarget(data.blocks)
 
     const currentProfit = data.sellingPrice - totalCurrentCost
     const currentMarkup = totalCurrentCost > 0 ? (currentProfit / totalCurrentCost) * 100 : 0
 
     const targetProfit = data.sellingPrice - totalTargetCost
     const targetMarkup = totalTargetCost > 0 ? (targetProfit / totalTargetCost) * 100 : 0
+
+    const projectedVolume = Number.isFinite(data.projectedVolume) && (data.projectedVolume ?? 0) > 0 ? Number(data.projectedVolume) : 100
+    const taxRatePct = Number.isFinite(data.taxRatePct) ? Math.min(Math.max(Number(data.taxRatePct), 0), 100) : 0
 
     const blocksJson = JSON.stringify(data.blocks)
 
@@ -94,6 +97,8 @@ export async function saveCostBreakdown(data: SaveCostBreakdownDTO) {
         data: {
           productName: data.productName.trim(),
           sellingPrice: data.sellingPrice,
+          projectedVolume,
+          taxRatePct,
           totalCurrentCost,
           totalTargetCost,
           currentProfit,
@@ -108,6 +113,8 @@ export async function saveCostBreakdown(data: SaveCostBreakdownDTO) {
         data: {
           productName: data.productName.trim(),
           sellingPrice: data.sellingPrice,
+          projectedVolume,
+          taxRatePct,
           totalCurrentCost,
           totalTargetCost,
           currentProfit,
@@ -151,5 +158,51 @@ export async function deleteCostBreakdown(id: string) {
   } catch (error) {
     console.error('Erro ao excluir cost breakdown:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao excluir item.') }
+  }
+}
+// 4. Custos fixos e banco de insumos da empresa (compartilhados por todas as fichas)
+export async function getCostSettings(organizationIdInput?: string) {
+  try {
+    const user = await requireUser()
+    const organizationId = await resolveUserOrgId(user, organizationIdInput)
+    const row = await prisma.orgCostSettings.findUnique({ where: { organizationId } })
+    return {
+      success: true as const,
+      exists: !!row,
+      fixedCosts: JSON.parse(row?.fixedCostsJson || '[]') as FixedCostItem[],
+      rawMaterials: JSON.parse(row?.rawMaterialsJson || '[]') as RawMaterialItem[],
+    }
+  } catch (error) {
+    console.error('Erro ao buscar premissas de custo:', error)
+    return { success: false as const, error: authErrorMessage(error, 'Falha ao carregar os custos fixos e insumos.') }
+  }
+}
+
+export async function saveCostSettings(input: { fixedCosts: FixedCostItem[]; rawMaterials: RawMaterialItem[] }) {
+  try {
+    const user = await requireUser()
+    const organizationId = await resolveUserOrgId(user)
+
+    const fixedCosts = (input.fixedCosts || []).slice(0, 200).map(f => ({
+      id: String(f.id).slice(0, 40),
+      name: String(f.name || '').trim().slice(0, 120),
+      value: Number.isFinite(Number(f.value)) && Number(f.value) >= 0 ? Number(f.value) : 0,
+    })).filter(f => f.name)
+    const rawMaterials = (input.rawMaterials || []).slice(0, 500).map(r => ({
+      id: String(r.id).slice(0, 40),
+      name: String(r.name || '').trim().slice(0, 120),
+      price: Number.isFinite(Number(r.price)) && Number(r.price) >= 0 ? Number(r.price) : 0,
+      unit: String(r.unit || 'un').slice(0, 10),
+    })).filter(r => r.name)
+
+    await prisma.orgCostSettings.upsert({
+      where: { organizationId },
+      update: { fixedCostsJson: JSON.stringify(fixedCosts), rawMaterialsJson: JSON.stringify(rawMaterials) },
+      create: { organizationId, fixedCostsJson: JSON.stringify(fixedCosts), rawMaterialsJson: JSON.stringify(rawMaterials) },
+    })
+    return { success: true as const }
+  } catch (error) {
+    console.error('Erro ao salvar premissas de custo:', error)
+    return { success: false as const, error: authErrorMessage(error, 'Falha ao salvar os custos fixos e insumos.') }
   }
 }
