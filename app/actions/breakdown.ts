@@ -2,6 +2,7 @@
 
 import { prisma } from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
+import { authErrorMessage, isOrgMember, requireUser, resolveUserOrgId } from '@/lib/auth'
 
 export interface SubItem {
   id: string
@@ -24,12 +25,14 @@ export interface SaveCostBreakdownDTO {
   productName: string
   sellingPrice: number
   blocks: BreakdownBlockItem[]
-  organizationId: string
+  organizationId?: string
 }
 
 // 1. Buscar todos os Breakdowns por Organização
-export async function getBreakdownsByOrganization(organizationId: string) {
+export async function getBreakdownsByOrganization(organizationIdInput?: string) {
   try {
+    const user = await requireUser()
+    const organizationId = await resolveUserOrgId(user, organizationIdInput)
     const breakdowns = await prisma.costBreakdown.findMany({
       where: { organizationId },
       orderBy: { createdAt: 'desc' },
@@ -40,10 +43,10 @@ export async function getBreakdownsByOrganization(organizationId: string) {
       blocks: JSON.parse(b.blocksJson || '[]') as BreakdownBlockItem[],
     }))
 
-    return { success: true, data: parsed }
+    return { success: true, data: parsed, organizationId }
   } catch (error) {
     console.error('Erro ao buscar cost breakdowns:', error)
-    return { success: false, error: 'Falha ao carregar análises de custos.' }
+    return { success: false, error: authErrorMessage(error, 'Falha ao carregar análises de custos.') }
   }
 }
 
@@ -54,16 +57,12 @@ export async function saveCostBreakdown(data: SaveCostBreakdownDTO) {
       return { success: false, error: 'O nome do produto é obrigatório.' }
     }
 
-    // ── Garantir que a organização exista na tabela `organizations` ──
-    const org = await prisma.organization.upsert({
-      where: { id: data.organizationId },
-      update: {},
-      create: {
-        id: data.organizationId,
-        name: 'Empresa Padrão',
-        slug: `org-${data.organizationId.slice(0, 8)}`,
-      },
-    })
+    // A análise sempre pertence à empresa do usuário logado.
+    const user = await requireUser()
+    const organizationId = await resolveUserOrgId(user, data.organizationId)
+    if (!Number.isFinite(data.sellingPrice) || data.sellingPrice < 0) {
+      return { success: false, error: 'Informe um preço de venda válido.' }
+    }
 
     // Calcular custos
     const totalCurrentCost = data.blocks.reduce((acc, b) => {
@@ -86,6 +85,10 @@ export async function saveCostBreakdown(data: SaveCostBreakdownDTO) {
     let breakdown
 
     if (data.id) {
+      const existing = await prisma.costBreakdown.findUnique({ where: { id: data.id }, select: { organizationId: true } })
+      if (!existing || !(await isOrgMember(user.id, existing.organizationId))) {
+        return { success: false, error: 'Análise não encontrada.' }
+      }
       breakdown = await prisma.costBreakdown.update({
         where: { id: data.id },
         data: {
@@ -112,7 +115,7 @@ export async function saveCostBreakdown(data: SaveCostBreakdownDTO) {
           targetProfit,
           targetMarkup,
           blocksJson,
-          organizationId: org.id,
+          organizationId,
         },
       })
     }
@@ -129,7 +132,7 @@ export async function saveCostBreakdown(data: SaveCostBreakdownDTO) {
     console.error('Erro ao salvar cost breakdown:', error)
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Erro ao salvar breakdown na biblioteca.',
+      error: authErrorMessage(error, 'Erro ao salvar breakdown na biblioteca.'),
     }
   }
 }
@@ -137,11 +140,16 @@ export async function saveCostBreakdown(data: SaveCostBreakdownDTO) {
 // 3. Excluir item
 export async function deleteCostBreakdown(id: string) {
   try {
+    const user = await requireUser()
+    const existing = await prisma.costBreakdown.findUnique({ where: { id }, select: { organizationId: true } })
+    if (!existing || !(await isOrgMember(user.id, existing.organizationId))) {
+      return { success: false, error: 'Análise não encontrada.' }
+    }
     await prisma.costBreakdown.delete({ where: { id } })
     revalidatePath('/dashboard/ai-breakdown')
     return { success: true }
   } catch (error) {
     console.error('Erro ao excluir cost breakdown:', error)
-    return { success: false, error: 'Erro ao excluir item.' }
+    return { success: false, error: authErrorMessage(error, 'Erro ao excluir item.') }
   }
 }

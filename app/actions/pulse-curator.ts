@@ -4,6 +4,7 @@ import { GoogleGenerativeAI } from '@google/generative-ai'
 import * as cheerio from 'cheerio'
 import { prisma } from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
+import { authErrorMessage, requireAdmin } from '@/lib/auth'
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '')
 
@@ -16,6 +17,7 @@ const CATEGORIES_MAP: Record<string, string[]> = {
 
 export async function processAndPublishArticle(targetUrl: string) {
   try {
+    await requireAdmin()
     if (!targetUrl.startsWith('http')) {
       return { success: false, error: 'Por favor, insira uma URL válida (começando com http ou https).' }
     }
@@ -134,8 +136,8 @@ export async function processAndPublishArticle(targetUrl: string) {
     revalidatePath('/dashboard/pulse/admin')
 
     return { success: true, data: article }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Erro na curadoria com IA:', error)
-    return { success: false, error: 'Falha ao processar o link com a IA.' }
+    return { success: false, error: authErrorMessage(error, 'Falha ao processar o link com a IA.') }
   }
 }

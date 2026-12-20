@@ -19,6 +19,11 @@ enum Role {
   CONSULTANT
 }
 
+enum DealSide {
+  BUY  // Compra: a empresa quer pagar menos
+  SELL // Venda: a empresa quer receber mais
+}
+
 enum DealStatus {
   DRAFT
   IN_NEGOTIATION
@@ -100,10 +105,50 @@ model Deal {
   createdById String
   createdBy   User   @relation("CreatedDeals", fields: [createdById], references: [id])
 
+  zopa DealZopa?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@map("deals")
+}
+
+// Zona de Acordo Possível (ZOPA) da mesa. Confidencial: só a empresa dona da mesa vê.
+// Valores unitários, na moeda da mesa.
+model DealZopa {
+  id     String @id @default(cuid())
+  dealId String @unique
+  deal   Deal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  side     DealSide @default(BUY)
+  currency String   @default("BRL")
+
+  // Entradas da empresa
+  reservationPrice Float   // Compra: máximo que paga. Venda: mínimo que aceita.
+  targetPrice      Float   // Preço que a empresa quer alcançar
+  batnaPrice       Float?  // Melhor alternativa hoje (outra cotação ou oferta)
+  batnaDescription String?
+
+  // Estimativa do limite da outra parte
+  counterpartEstimate Float?  // Compra: piso do fornecedor. Venda: teto do comprador.
+  estimateSource      String  @default("MANUAL") // MANUAL | BREAKDOWN
+  costBreakdownId     String?
+  minMarginPct        Float?  // Margem mínima aplicada sobre o custo do Breakdown
+
+  // Resultado calculado
+  hasZopa        Boolean @default(false)
+  zopaLow        Float?
+  zopaHigh       Float?
+  openingPrice   Float
+  walkAwayPrice  Float
+  confidence     String  // ALTA | MEDIA | BAIXA
+  concessionJson String  @db.Text @default("[]")
+  insightsJson   String  @db.Text @default("[]")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("deal_zopas")
 }
 
 // --------------------------------------
