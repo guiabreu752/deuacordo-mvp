@@ -22,8 +22,11 @@ export const REASON_LABEL: Record<string, string> = {
   RENOVACAO: 'Renovação',
 }
 
+const NAME_LEVEL: Record<string, number> = { Bronze: 1, Prata: 2, Ouro: 3, Diamante: 4 }
+
+/** level 0 = descobrir a cor pelo nome (quando só o rótulo é conhecido, como no Duplo-Cego). */
 export function BadgeMedal({ level, name }: { level: number; name: string }) {
-  const t = tone(level)
+  const t = tone(level || NAME_LEVEL[name] || 1)
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-bold ring-1 ${t.bg} ${t.text} ${t.ring}`}>
       <span aria-hidden="true">◆</span>

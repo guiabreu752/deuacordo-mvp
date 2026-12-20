@@ -11,8 +11,9 @@ import { supabase } from '@/lib/supabase'
 import type { User } from '@supabase/supabase-js'
 import {
   getDealsByUser, createDeal, aprovarSaving, contraproporMesa, cancelarMesa,
-  publicarMesa, definirPrazo, registrarNota, getDealRounds,
+  publicarMesa, definirPrazo, registrarNota, getDealRounds, liberarMesa,
 } from '@/app/actions/deals'
+import { BadgeMedal } from '@/app/components/BadgeCard'
 import { registerCompanyOnDemand, getCompanyData } from '@/app/actions/user'
 import AppShell, { Spinner, Stat, StatusPill, PrimaryButton, brl } from '@/app/components/AppShell'
 
@@ -230,7 +231,7 @@ function ModalNovaMesa({ onClose, onSalvar, salvando }: {
                 <div>
                   <label className={labelCls}>Modelo de acordo *</label>
                   <select value={form.modeloAcordo} onChange={e => set('modeloAcordo')(e.target.value)} className={inputCls}>
-                    <option value="SAVING_20">Success fee: 20% do saving</option>
+                    <option value="SAVING_20">Success fee pelo seu badge de relacionamento</option>
                     <option value="OPERACAO_1_5">Taxa fixa: 1,5% do volume</option>
                   </select>
                 </div>
@@ -397,7 +398,7 @@ const ROUND_LABEL: Record<string, string> = {
   CANCELADA: 'Mesa cancelada',
 }
 
-type Acao = 'contraproposta' | 'cancelar' | null
+type Acao = 'contraproposta' | 'cancelar' | 'trocar' | null
 
 function ModalDetalhes({ mesa, onClose, onChanged }: {
   mesa: any
@@ -418,7 +419,7 @@ function ModalDetalhes({ mesa, onClose, onChanged }: {
   const aberta = ABERTAS.includes(mesa.status)
   const temProposta = mesa.status === 'PENDING_APPROVAL' || mesa.status === 'APPROVED'
   const saving = temProposta ? (mesa.savingValue ?? 0) : 0
-  const fee = mesa.feeSnapshot ? mesa.feeSnapshot.feeValue : saving * 0.2
+  const fee = temProposta ? (mesa.fee?.feeValue ?? 0) : 0
   const liquido = saving - fee
   const pctSaving = baselineTotal > 0 ? ((saving / baselineTotal) * 100).toFixed(1) : '0'
   const metaUnit = mesa.currentValue && mesa.currentValue < baselineUnit ? mesa.currentValue : null
@@ -498,8 +499,7 @@ function ModalDetalhes({ mesa, onClose, onChanged }: {
               <p className="text-xs font-semibold text-emerald-800">Divisão do saving</p>
               <dl className="mt-2 space-y-1.5 text-sm">
                 <div className="flex justify-between"><dt className="text-emerald-900">Saving bruto</dt><dd className="font-semibold text-emerald-900">{brl(saving)}</dd></div>
-                <div className="flex justify-between"><dt className="text-emerald-800">Fee DeuAcordo ({mesa.feeSnapshot ? mesa.feeSnapshot.feePct : 20}%){mesa.feeSnapshot?.companyBadge ? ` · ${mesa.feeSnapshot.companyBadge}` : ''}</dt><dd className="font-semibold text-emerald-800">−{brl(fee)}</dd></div>
-                {mesa.closerBadge && <div className="flex justify-between"><dt className="text-emerald-800">Closer da mesa</dt><dd className="font-semibold text-emerald-800">◆ {mesa.closerBadge}</dd></div>}
+                <div className="flex justify-between"><dt className="text-emerald-800">Fee DeuAcordo ({mesa.fee?.feePct}%){mesa.fee?.companyBadge ? ` · badge ${mesa.fee.companyBadge}` : ''}{mesa.fee?.frozen ? ' · congelado' : ''}</dt><dd className="font-semibold text-emerald-800">−{brl(fee)}</dd></div>
                 <div className="flex justify-between border-t border-emerald-200 pt-1.5"><dt className="font-semibold text-emerald-900">Ganho líquido da empresa</dt><dd className="font-bold text-emerald-900">{brl(liquido)}</dd></div>
               </dl>
             </div>
@@ -597,6 +597,44 @@ function ModalDetalhes({ mesa, onClose, onChanged }: {
           )}
 
           {/* Histórico */}
+          {/* Negociador da mesa (Duplo-Cego: só o badge) */}
+          {mesa.status !== 'DRAFT' && (
+            <div className="rounded-2xl bg-slate-50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-slate-500">Negociador</p>
+                  <div className="mt-1 flex items-center gap-2 text-sm font-semibold text-slate-900">
+                    {mesa.negociador === 'SEM_NEGOCIADOR' && <span>Aguardando um Closer assumir</span>}
+                    {mesa.negociador === 'RESERVA_VENCIDA' && <span className="text-amber-700">Exclusividade vencida: a mesa está livre para outro Closer</span>}
+                    {mesa.negociador === 'ATRIBUIDO' && (
+                      <>
+                        <span>Closer</span>
+                        {mesa.closerBadge && <BadgeMedal level={0} name={mesa.closerBadge} />}
+                        {mesa.status === 'IN_NEGOTIATION' && mesa.claimExpiresAt && (
+                          <span className="text-xs font-normal text-slate-500">exclusividade até {new Date(mesa.claimExpiresAt).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+                {mesa.status === 'IN_NEGOTIATION' && mesa.negociador !== 'SEM_NEGOCIADOR' && acao !== 'trocar' && (
+                  <button type="button" onClick={() => { setAcao('trocar'); setTexto(''); setErro('') }} className="text-sm font-semibold text-slate-600 hover:text-slate-900">
+                    Trocar negociador
+                  </button>
+                )}
+              </div>
+              {acao === 'trocar' && (
+                <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                  <input value={texto} onChange={e => setTexto(e.target.value)} placeholder="Motivo (o Closer é avisado)" className={inputCls} />
+                  <button type="button" disabled={ocupado} onClick={() => executar(() => liberarMesa(mesa.id, texto))}
+                    className="rounded-full bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60">
+                    Devolver ao pool
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <div>
             <h3 className="mb-2 text-sm font-bold text-slate-900">Histórico da mesa</h3>
             {rounds.length === 0 ? (
@@ -778,7 +816,7 @@ export default function DashboardEmpresaPage() {
   const mesasAgAprv   = mesas.filter(m => m.status === 'PENDING_APPROVAL').length
   const mesasConc     = aprovadas.length
   const taxaMedia     = totalBaseline > 0 ? (totalSaving / totalBaseline * 100) : 0
-  const liquidoTotal  = aprovadas.reduce((s: number, m: any) => s + (m.savingValue ?? 0) - (m.feeSnapshot ? m.feeSnapshot.feeValue : (m.savingValue ?? 0) * 0.2), 0)
+  const liquidoTotal  = aprovadas.reduce((s: number, m: any) => s + (m.fee?.netValue ?? 0), 0)
 
   // Fila "precisa da sua ação", em ordem de urgência
   const pendencias = mesas
@@ -933,7 +971,7 @@ export default function DashboardEmpresaPage() {
                         <div className="w-32 text-right">
                           <p className="text-[11px] text-slate-400">Ganho líquido</p>
                           <p className={`text-sm font-semibold ${saving > 0 && (mesa.status === 'APPROVED' || pendente) ? 'text-emerald-700' : 'text-slate-300'}`}>
-                            {saving > 0 && (mesa.status === 'APPROVED' || pendente) ? brl(saving - (mesa.feeSnapshot ? mesa.feeSnapshot.feeValue : saving * 0.2)) : '—'}
+                            {saving > 0 && (mesa.status === 'APPROVED' || pendente) ? brl(mesa.fee?.netValue ?? 0) : '—'}
                           </p>
                         </div>
                         <div className="flex w-52 flex-wrap items-center gap-1.5">

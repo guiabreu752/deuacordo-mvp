@@ -3,7 +3,8 @@
 import { prisma } from '@/lib/prisma'
 import { revalidatePath } from 'next/cache'
 import { authErrorMessage, isCloser, isOrgMember, requireAdmin, requireUser } from '@/lib/auth'
-import { BADGES_MODULE, buildOverview, isBadgesEnabled, loadBadgeSettings, recalcAllBadges, type BadgeOverview } from '@/lib/badges/server'
+import { BADGES_MODULE, buildOverview, isBadgesEnabled, loadBadgeSettings, type BadgeOverview } from '@/lib/badges/server'
+import { runDailyJobs } from '@/lib/deal-jobs'
 import type { BadgeConfig, BadgeTier } from '@/lib/badges/types'
 
 // ---------- Usuário ----------
@@ -18,9 +19,8 @@ export async function getMyBadges(): Promise<{ success: boolean; enabled: boolea
     })
     const companyOn = !!link && isBadgesEnabled(link.organization.enabledModules)
     const company = companyOn ? await buildOverview('COMPANY', link!.organizationId) : null
-    // O closer só vê o painel depois de ter mesa em empresa com o módulo ligado (a linha de badge já existe).
-    const closerRow = isCloser(user) ? await prisma.userBadge.findUnique({ where: { userId: user.id } }) : null
-    const closer = closerRow ? await buildOverview('CLOSER', user.id) : null
+    // Todo negociador tem badge (começa no nível de entrada).
+    const closer = isCloser(user) ? await buildOverview('CLOSER', user.id) : null
     return { success: true, enabled: companyOn || !!closer, company, closer }
   } catch (e) {
     console.error('Erro ao carregar badges:', e)
@@ -88,6 +88,7 @@ export async function saveBadgeAdmin(input: { config: BadgeConfig; tiers: BadgeT
     if (!Number.isInteger(config.windowMonths) || config.windowMonths < 1 || config.windowMonths > 60) return { success: false, error: 'A janela deve ter entre 1 e 60 meses.' }
     if (!Number.isInteger(config.graceDays) || config.graceDays < 0 || config.graceDays > 365) return { success: false, error: 'A carência deve ter entre 0 e 365 dias.' }
     if (!pct(config.feeFloorPct) || !pct(config.platformMinTakePct)) return { success: false, error: 'Percentuais devem estar entre 0 e 100.' }
+    if (!Number.isInteger(config.claimHours) || config.claimHours < 1 || config.claimHours > 720) return { success: false, error: 'A exclusividade deve ter entre 1 e 720 horas.' }
 
     for (const side of ['COMPANY', 'CLOSER'] as const) {
       const list = tiers.filter(t => t.side === side).sort((a, b) => a.level - b.level)
@@ -98,6 +99,7 @@ export async function saveBadgeAdmin(input: { config: BadgeConfig; tiers: BadgeT
         if (!money(t.minSaving) || !money(t.minClosedValue) || !money(t.minActivityValue)) return { success: false, error: 'Limites devem ser valores positivos.' }
         if (side === 'COMPANY' && !pct(t.feePct ?? NaN)) return { success: false, error: 'Informe o fee de cada nível da empresa (0 a 100).' }
         if (side === 'CLOSER' && !pct(t.closerSharePct ?? NaN)) return { success: false, error: 'Informe a parcela do closer de cada nível (0 a 100).' }
+        if (side === 'CLOSER' && (!Number.isInteger(t.maxActiveDeals ?? NaN) || (t.maxActiveDeals ?? 0) < 1)) return { success: false, error: 'Informe quantas mesas o closer de cada nível pode ter ao mesmo tempo.' }
         if (prev && (t.minSaving < prev.minSaving || t.minClosedValue < prev.minClosedValue)) return { success: false, error: 'Os limites precisam crescer a cada nível.' }
         prev = t
       }
@@ -113,8 +115,8 @@ export async function saveBadgeAdmin(input: { config: BadgeConfig; tiers: BadgeT
       ...tiers.map(t =>
         prisma.badgeTier.upsert({
           where: { side_level: { side: t.side, level: t.level } },
-          update: { name: t.name.trim(), minSaving: t.minSaving, minClosedValue: t.minClosedValue, minActivityValue: t.minActivityValue, feePct: t.feePct ?? null, closerSharePct: t.closerSharePct ?? null },
-          create: { side: t.side, level: t.level, name: t.name.trim(), minSaving: t.minSaving, minClosedValue: t.minClosedValue, minActivityValue: t.minActivityValue, feePct: t.feePct ?? null, closerSharePct: t.closerSharePct ?? null },
+          update: { name: t.name.trim(), minSaving: t.minSaving, minClosedValue: t.minClosedValue, minActivityValue: t.minActivityValue, feePct: t.feePct ?? null, closerSharePct: t.closerSharePct ?? null, maxActiveDeals: t.maxActiveDeals ?? 3 },
+          create: { side: t.side, level: t.level, name: t.name.trim(), minSaving: t.minSaving, minClosedValue: t.minClosedValue, minActivityValue: t.minActivityValue, feePct: t.feePct ?? null, closerSharePct: t.closerSharePct ?? null, maxActiveDeals: t.maxActiveDeals ?? 3 },
         }),
       ),
     ])
@@ -144,9 +146,21 @@ export async function setBadgesForOrganization(organizationId: string, enabled: 
 export async function runBadgeRecalc(): Promise<{ success: boolean; summary?: string; error?: string }> {
   try {
     await requireAdmin()
-    const r = await recalcAllBadges()
-    return { success: true, summary: `${r.organizations} empresas e ${r.closers} closers verificados, ${r.changes} mudanças.` }
+    const r = await runDailyJobs()
+    return { success: true, summary: `${r.organizations} empresas e ${r.closers} closers verificados, ${r.changes} mudanças de badge, ${r.claimsExpired} reservas vencidas, ${r.deadlines} avisos de prazo.` }
   } catch (e) {
     return { success: false, error: authErrorMessage(e, 'Erro ao recalcular.') }
+  }
+}
+
+/** Público: tabela de fee da empresa por badge (sem dados de ninguém). Usada nas telas de venda. */
+export async function getPublicFeeTable(): Promise<{ entryPct: number; minPct: number; tiers: { name: string; feePct: number }[] }> {
+  try {
+    const { config, tiers } = await loadBadgeSettings()
+    const list = tiers.filter(t => t.side === 'COMPANY').sort((a, b) => a.level - b.level)
+      .map(t => ({ name: t.name, feePct: Math.max(t.feePct ?? 0, config.feeFloorPct) }))
+    return { entryPct: list[0]?.feePct ?? 40, minPct: Math.min(...list.map(t => t.feePct)), tiers: list }
+  } catch {
+    return { entryPct: 40, minPct: 25, tiers: [] }
   }
 }

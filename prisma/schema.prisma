@@ -48,7 +48,7 @@ model Organization {
   escopoMercado        String?  @default("NACIONAL")
   moedasUtilizadas     String?  @default("BRL")
   segmentoEmpresa      String?  @default("COMERCIO")
-  enabledModules       String[] @default(["deal-desk"])
+  enabledModules       String[] @default(["deal-desk", "badges"])
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
@@ -127,6 +127,10 @@ model Deal {
 
   approvedAt  DateTime?
   feeSnapshot DealFeeSnapshot?
+
+  // Reserva do Closer: enquanto ativa, só ele negocia a mesa.
+  claimedAt      DateTime?
+  claimExpiresAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -321,6 +325,7 @@ model BadgeConfig {
   graceDays          Int         @default(30)
   feeFloorPct        Float       @default(25)
   platformMinTakePct Float       @default(6)
+  claimHours         Int         @default(72)
   updatedAt          DateTime    @updatedAt
 
   @@map("badge_config")
@@ -337,6 +342,7 @@ model BadgeTier {
   minActivityValue Float     @default(0)
   feePct           Float?    // lado COMPANY: fee sobre o saving
   closerSharePct   Float?    // lado CLOSER: parcela do closer no fee
+  maxActiveDeals   Int       @default(3) // lado CLOSER: mesas que pode ter reservadas ao mesmo tempo
 
   @@unique([side, level])
   @@map("badge_tiers")

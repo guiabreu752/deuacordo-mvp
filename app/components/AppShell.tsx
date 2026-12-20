@@ -6,8 +6,9 @@
 import { useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
+import NotificationBell from './NotificationBell'
 
-export type ShellKey = 'hub' | 'dealdesk' | 'closer' | 'breakdown' | 'config'
+export type ShellKey = 'hub' | 'dealdesk' | 'closer' | 'badges' | 'breakdown' | 'config'
 
 type IconName =
   | 'home'
@@ -55,6 +56,7 @@ const MAIN_NAV: { key: ShellKey; label: string; href: string; icon: IconName }[]
   { key: 'hub', label: 'Visão geral', href: '/dashboard', icon: 'home' },
   { key: 'dealdesk', label: 'Deal Desk', href: '/dashboard/empresa', icon: 'desk' },
   { key: 'closer', label: 'Cockpit do Closer', href: '/dashboard/closer', icon: 'target' },
+  { key: 'badges', label: 'Badges', href: '/dashboard/badges', icon: 'activity' },
 ]
 
 const MODULE_NAV: { key: ShellKey; label: string; href: string; icon: IconName }[] = [
@@ -222,7 +224,10 @@ export default function AppShell({
               <h1 className="truncate text-lg font-bold tracking-tight text-slate-900 sm:text-xl">{title}</h1>
               {subtitle && <p className="truncate text-[13px] text-slate-500">{subtitle}</p>}
             </div>
-            {actions && <div className="flex flex-shrink-0 items-center gap-2">{actions}</div>}
+            <div className="flex flex-shrink-0 items-center gap-2">
+              <NotificationBell />
+              {actions}
+            </div>
           </div>
         </header>
 

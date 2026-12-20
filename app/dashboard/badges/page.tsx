@@ -71,7 +71,7 @@ export default function BadgesPage() {
   }
 
   return (
-    <AppShell active="hub" userName={user?.email?.split('@')[0] ?? ''} userEmail={user?.email} orgName={null} onLogout={sair} title="Badges de relacionamento" subtitle="Quanto mais valor você gera, menor a sua taxa">
+    <AppShell active="badges" userName={user?.email?.split('@')[0] ?? ''} userEmail={user?.email} orgName={null} onLogout={sair} title="Badges de relacionamento" subtitle="Quanto mais valor você gera, menor a sua taxa">
       {loading ? (
         <div className="flex justify-center py-20"><Spinner /></div>
       ) : !data?.enabled ? (

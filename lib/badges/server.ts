@@ -5,6 +5,7 @@ import { DEFAULT_CONFIG, DEFAULT_TIERS } from './defaults'
 import { evaluateBadge, metricValue, windowTotals } from './engine'
 import { badgeFee, legacyFee } from './fees'
 import { buildSnapshot } from './snapshot'
+import { notify } from '@/lib/notifications'
 import type { ApprovedDeal, BadgeConfig, BadgeSide, BadgeTier } from './types'
 
 export const BADGES_MODULE = 'badges'
@@ -20,16 +21,16 @@ export async function loadBadgeSettings(): Promise<{ config: BadgeConfig; tiers:
     prisma.badgeTier.findMany({ orderBy: [{ side: 'asc' }, { level: 'asc' }] }),
   ])
   const config: BadgeConfig = cfg
-    ? { metric: cfg.metric, windowMonths: cfg.windowMonths, graceDays: cfg.graceDays, feeFloorPct: cfg.feeFloorPct, platformMinTakePct: cfg.platformMinTakePct }
+    ? { metric: cfg.metric, windowMonths: cfg.windowMonths, graceDays: cfg.graceDays, feeFloorPct: cfg.feeFloorPct, platformMinTakePct: cfg.platformMinTakePct, claimHours: cfg.claimHours }
     : DEFAULT_CONFIG
   const tiers: BadgeTier[] = rows.length
-    ? rows.map(r => ({ side: r.side, level: r.level, name: r.name, minSaving: r.minSaving, minClosedValue: r.minClosedValue, minActivityValue: r.minActivityValue, feePct: r.feePct, closerSharePct: r.closerSharePct }))
+    ? rows.map(r => ({ side: r.side, level: r.level, name: r.name, minSaving: r.minSaving, minClosedValue: r.minClosedValue, minActivityValue: r.minActivityValue, feePct: r.feePct, closerSharePct: r.closerSharePct, maxActiveDeals: r.maxActiveDeals }))
     : DEFAULT_TIERS
   return { config, tiers }
 }
 
-const tiersOf = (tiers: BadgeTier[], side: BadgeSide) => tiers.filter(t => t.side === side)
-const tierAt = (tiers: BadgeTier[], side: BadgeSide, level: number) =>
+export const tiersOf = (tiers: BadgeTier[], side: BadgeSide) => tiers.filter(t => t.side === side)
+export const tierAt = (tiers: BadgeTier[], side: BadgeSide, level: number) =>
   tiersOf(tiers, side).find(t => t.level === level) ?? tiersOf(tiers, side)[0]
 
 /** Mesas APPROVED do sujeito (empresa ou closer). Só conta o que já foi aprovado e auditado. */
@@ -64,10 +65,6 @@ async function recipientsOf(side: BadgeSide, subjectId: string): Promise<string[
   return members.map(m => m.userId)
 }
 
-async function notify(userIds: string[], kind: string, title: string, body: string) {
-  if (!userIds.length) return
-  await prisma.notification.createMany({ data: userIds.map(userId => ({ userId, kind, title, body })) })
-}
 
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
 
@@ -247,4 +244,71 @@ export async function buildOverview(side: BadgeSide, subjectId: string, now = ne
       metricValue: h.metricValue,
     })),
   }
+}
+
+// ---------- Fee estimado para mesas em aberto (empresa e closer veem o mesmo cálculo do servidor) ----------
+
+export interface FeeView {
+  feePct: number
+  feeValue: number
+  closerSharePct: number
+  closerValue: number
+  netValue: number          // ganho líquido da empresa
+  frozen: boolean           // true = mesa aprovada, valores congelados
+  companyBadge: string | null
+  closerBadge: string | null
+}
+
+type FeeInput = {
+  id: string
+  organizationId: string
+  closerId: string | null
+  savingValue: number | null
+  feeSnapshot?: { feePct: number; feeValue: number; closerSharePct: number; closerValue: number; savingValue: number; companyBadge: string | null; closerBadge: string | null } | null
+}
+
+/**
+ * Calcula o fee de várias mesas de uma vez. Mesa aprovada usa o snapshot congelado.
+ * Mesa sem closer usa o badge de quem está olhando (`viewerCloserId`), para o closer ver quanto ganharia.
+ */
+export async function feeViews(deals: FeeInput[], orgModules: Map<string, string[]>, viewerCloserId?: string | null): Promise<Map<string, FeeView>> {
+  const out = new Map<string, FeeView>()
+  if (!deals.length) return out
+  const { config, tiers } = await loadBadgeSettings()
+  const orgIds = [...new Set(deals.map(d => d.organizationId))]
+  const closerIds = [...new Set([...deals.map(d => d.closerId).filter(Boolean) as string[], ...(viewerCloserId ? [viewerCloserId] : [])])]
+  const [orgBadges, closerBadges] = await Promise.all([
+    prisma.userBadge.findMany({ where: { organizationId: { in: orgIds } }, select: { organizationId: true, level: true } }),
+    closerIds.length ? prisma.userBadge.findMany({ where: { userId: { in: closerIds } }, select: { userId: true, level: true } }) : Promise.resolve([]),
+  ])
+  const orgLevel = new Map(orgBadges.map(b => [b.organizationId!, b.level]))
+  const closerLevel = new Map(closerBadges.map(b => [b.userId!, b.level]))
+
+  for (const d of deals) {
+    const saving = Math.max(0, d.savingValue ?? 0)
+    if (d.feeSnapshot) {
+      const s = d.feeSnapshot
+      out.set(d.id, { feePct: s.feePct, feeValue: s.feeValue, closerSharePct: s.closerSharePct, closerValue: s.closerValue, netValue: s.savingValue - s.feeValue, frozen: true, companyBadge: s.companyBadge, closerBadge: s.closerBadge })
+      continue
+    }
+    if (!isBadgesEnabled(orgModules.get(d.organizationId))) {
+      const f = legacyFee(saving)
+      out.set(d.id, { feePct: f.feePct, feeValue: f.feeValue, closerSharePct: f.closerSharePct, closerValue: f.closerValue, netValue: saving - f.feeValue, frozen: false, companyBadge: null, closerBadge: null })
+      continue
+    }
+    const company = tierAt(tiers, 'COMPANY', orgLevel.get(d.organizationId) ?? 1)
+    const cid = d.closerId ?? viewerCloserId ?? null
+    const closer = cid ? tierAt(tiers, 'CLOSER', closerLevel.get(cid) ?? 1) : tierAt(tiers, 'CLOSER', 1)
+    const f = badgeFee(saving, company, closer, config)
+    out.set(d.id, { feePct: f.feePct, feeValue: f.feeValue, closerSharePct: f.closerSharePct, closerValue: f.closerValue, netValue: saving - f.feeValue, frozen: false, companyBadge: company.name, closerBadge: d.closerId ? closer.name : null })
+  }
+  return out
+}
+
+/** Quantas mesas o closer pode ter reservadas ao mesmo tempo, pelo badge dele. */
+export async function closerCapacity(closerId: string): Promise<{ max: number; tierName: string; claimHours: number }> {
+  const { config, tiers } = await loadBadgeSettings()
+  const b = await prisma.userBadge.findUnique({ where: { userId: closerId }, select: { level: true } })
+  const t = tierAt(tiers, 'CLOSER', b?.level ?? 1)
+  return { max: t.maxActiveDeals ?? 3, tierName: t.name, claimHours: config.claimHours }
 }

@@ -5,7 +5,7 @@ import Link from 'next/link'
 export const metadata: Metadata = {
   title: 'DeuAcordo.com — Negocie com clareza',
   description:
-    'Procurement-as-a-Service: descubra quanto o produto realmente custa, negocie com dados e comprove cada real de saving. Success fee de 20% só sobre a economia.',
+    'Procurement-as-a-Service: descubra quanto o produto realmente custa, negocie com dados e comprove cada real de saving. Success fee só sobre a economia, menor a cada badge de relacionamento.',
   openGraph: {
     title: 'DeuAcordo.com — Negocie com clareza',
     description:
@@ -120,14 +120,14 @@ export default function Home() {
 <section id="planos" style={{background:'#F1F5F9',padding:'120px 24px 130px'}}>
 <div style={{maxWidth:'1120px',margin:'0 auto'}}>
 <h2 style={{margin:'0 0 12px',fontSize:'56px',lineHeight:1.07,fontWeight:700,letterSpacing:'-.04em',textAlign:'center'}}>Comece grátis. Cresça quando fizer sentido.</h2>
-<p style={{margin:'0 auto 60px',maxWidth:'620px',fontSize:'21px',lineHeight:1.4,color:'#64748B',textAlign:'center'}}>Você só paga 20% sobre a economia real comprovada. Sem saving, sem custo.</p>
+<p style={{margin:'0 auto 60px',maxWidth:'620px',fontSize:'21px',lineHeight:1.4,color:'#64748B',textAlign:'center'}}>Você só paga sobre a economia real comprovada, e a taxa cai conforme seu badge de relacionamento. Sem saving, sem custo.</p>
 <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(300px,1fr))',gap:'20px',alignItems:'stretch'}}>
 
 <div style={{background:'#fff',borderRadius:'28px',padding:'40px',boxSizing:'border-box',display:'flex',flexDirection:'column',gap:'24px',border:'1px solid #E2E8F0'}}>
 <div><h3 style={{margin:'0',fontSize:'24px',fontWeight:700}}>Essencial</h3><p style={{margin:'6px 0 0',fontSize:'15px',color:'#64748B'}}>Para conhecer e provar valor.</p></div>
 <div style={{fontSize:'44px',fontWeight:700,letterSpacing:'-.035em'}}>Grátis</div>
 <ul style={{margin:'0',padding:'0 0 0 18px',fontSize:'15px',lineHeight:1.9,color:'#334155',flex:1}}>
-<li>AI Breakdown para decompor preços</li><li>Ficha de custos com custo alvo por bloco</li><li>Abertura de mesa direto da análise</li><li>Deal Desk com success fee de 20% sobre o saving</li>
+<li>AI Breakdown para decompor preços</li><li>Ficha de custos com custo alvo por bloco</li><li>Abertura de mesa direto da análise</li><li>Deal Desk com success fee só sobre o saving</li><li>Badges: quanto mais economiza, menor a taxa</li>
 </ul>
 <a href="/empresa" style={{textAlign:'center',fontSize:'16px',fontWeight:600,padding:'13px',borderRadius:'980px',border:'1.5px solid #047857'}}>Criar conta grátis</a>
 </div>
