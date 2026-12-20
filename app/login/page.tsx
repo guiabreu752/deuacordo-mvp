@@ -207,7 +207,7 @@ export default function LoginPage() {
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.5rem', paddingTop: '1.5rem', borderTop: `1px solid ${BORDER}` }}>
             {[
-              { valor: '20%', label: 'fee só sobre saving real' },
+              { valor: '0', label: 'custo sem saving real' },
               { valor: '100%', label: 'risco zero garantido' },
               { valor: '15 dias', label: 'prazo médio de resultado' },
             ].map(({ valor, label }) => (

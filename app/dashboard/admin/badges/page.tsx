@@ -10,7 +10,7 @@ const num = (v: string) => (v === '' ? NaN : Number(v.replace(',', '.')))
 
 function TierTable({ side, tiers, onChange }: { side: 'COMPANY' | 'CLOSER'; tiers: BadgeTier[]; onChange: (t: BadgeTier) => void }) {
   const rows = tiers.filter(t => t.side === side).sort((a, b) => a.level - b.level)
-  const field = (t: BadgeTier, k: 'minSaving' | 'minClosedValue' | 'minActivityValue' | 'feePct' | 'closerSharePct') => (
+  const field = (t: BadgeTier, k: 'minSaving' | 'minClosedValue' | 'minActivityValue' | 'feePct' | 'closerSharePct' | 'maxActiveDeals') => (
     <input className={input} inputMode="decimal" value={Number.isNaN(t[k] as number) ? '' : String(t[k] ?? '')} onChange={e => onChange({ ...t, [k]: num(e.target.value) })} />
   )
   return (
@@ -20,6 +20,7 @@ function TierTable({ side, tiers, onChange }: { side: 'COMPANY' | 'CLOSER'; tier
           <tr>
             <th className="p-3">Nível</th><th className="p-3">Nome</th><th className="p-3">Saving mínimo (R$)</th><th className="p-3">Valor fechado mínimo (R$)</th><th className="p-3">Atividade mínima (R$)</th>
             <th className="p-3">{side === 'COMPANY' ? 'Fee sobre o saving (%)' : 'Parcela do closer (%)'}</th>
+            {side === 'CLOSER' && <th className="p-3">Mesas simultâneas</th>}
           </tr>
         </thead>
         <tbody>
@@ -31,6 +32,7 @@ function TierTable({ side, tiers, onChange }: { side: 'COMPANY' | 'CLOSER'; tier
               <td className="p-3">{field(t, 'minClosedValue')}</td>
               <td className="p-3">{field(t, 'minActivityValue')}</td>
               <td className="p-3">{side === 'COMPANY' ? field(t, 'feePct') : field(t, 'closerSharePct')}</td>
+              {side === 'CLOSER' && <td className="p-3">{field(t, 'maxActiveDeals')}</td>}
             </tr>
           ))}
         </tbody>
@@ -100,6 +102,9 @@ export default function AdminBadgesPage() {
           <label className="text-xs font-semibold text-slate-600">Piso do fee da empresa (%)
             <input className={`${input} mt-1`} inputMode="decimal" value={Number.isNaN(cfg.feeFloorPct) ? '' : cfg.feeFloorPct} onChange={e => setCfg({ feeFloorPct: num(e.target.value) })} />
           </label>
+          <label className="text-xs font-semibold text-slate-600">Exclusividade do Closer ao assumir (horas)
+            <input className={`${input} mt-1`} inputMode="numeric" value={Number.isNaN(cfg.claimHours) ? '' : cfg.claimHours} onChange={e => setCfg({ claimHours: num(e.target.value) })} />
+          </label>
           <label className="text-xs font-semibold text-slate-600">Margem mínima da plataforma (% do saving)
             <input className={`${input} mt-1`} inputMode="decimal" value={Number.isNaN(cfg.platformMinTakePct) ? '' : cfg.platformMinTakePct} onChange={e => setCfg({ platformMinTakePct: num(e.target.value) })} />
           </label>
@@ -114,13 +119,13 @@ export default function AdminBadgesPage() {
         <p className="text-xs text-slate-500">Os limites de valor fechado do Closer e as atividades mínimas vieram como sugestão inicial: revise antes de ligar o módulo.</p>
         <div className="flex gap-3 pt-2">
           <button disabled={busy} onClick={salvar} className="rounded-full bg-emerald-700 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">Salvar configuração</button>
-          <button disabled={busy} onClick={recalcular} className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50">Recalcular agora</button>
+          <button disabled={busy} onClick={recalcular} className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50">Rodar rotina diária agora</button>
         </div>
       </section>
 
       <section className="rounded-3xl bg-white p-6 ring-1 ring-slate-200">
         <h2 className="font-bold text-slate-900">Módulo por empresa</h2>
-        <p className="text-sm text-slate-500">Desligado, a empresa continua com 20% de fee e split 70/30.</p>
+        <p className="text-sm text-slate-500">Badges são o modelo padrão de comissão. Desligado para uma empresa, ela volta à regra antiga: 20% de fee e split 70/30.</p>
         <ul className="mt-4 divide-y divide-slate-100">
           {data.organizations.map(o => (
             <li key={o.id} className="flex items-center justify-between py-3 text-sm">

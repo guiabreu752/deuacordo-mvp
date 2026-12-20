@@ -1,7 +1,7 @@
 'use server'
 
 import { prisma } from '@/lib/prisma'
-import { DealStatus, Role } from '@prisma/client'
+import { DealStatus, Role, type Prisma } from '@prisma/client'
 import { revalidatePath } from 'next/cache'
 import {
   authErrorMessage,
@@ -13,7 +13,9 @@ import {
   resolveUserOrgId,
 } from '@/lib/auth'
 import { suggestTargetPrice, type CalcBlock } from '@/lib/breakdown-calc'
-import { freezeFeeAndRecalc, isBadgesEnabled, loadBadgeSettings } from '@/lib/badges/server'
+import { closerCapacity, feeViews, freezeFeeAndRecalc, loadBadgeSettings } from '@/lib/badges/server'
+import { actorFor, canDo, checkProposal, claimActive, claimAvailable, type Actor } from '@/lib/deal-state'
+import { notify, orgMemberIds } from '@/lib/notifications'
 
 export interface CreateDealDTO {
   title: string
@@ -52,42 +54,45 @@ function cleanNumber(value: number | undefined) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
 }
 
-// Nome do badge a partir do nível (só o rótulo; nunca identidade). null se o módulo estiver desligado.
-async function badgeNamer() {
-  const { tiers } = await loadBadgeSettings()
-  return (side: 'COMPANY' | 'CLOSER', level: number | null | undefined) =>
-    level ? tiers.find(t => t.side === side && t.level === level)?.name ?? null : null
+// Visão da empresa: fee pelos badges, situação do negociador (sem identidade) e nada de dados internos.
+const EMPRESA_INCLUDE = {
+  createdBy: { select: { name: true, email: true } },
+  organization: { select: { name: true, enabledModules: true } },
+  feeSnapshot: true,
+} satisfies Prisma.DealInclude
+
+type EmpresaRow = Prisma.DealGetPayload<{ include: typeof EMPRESA_INCLUDE }>
+
+async function empresaView(deals: EmpresaRow[]) {
+  const mods = new Map(deals.map(d => [d.organizationId, d.organization.enabledModules]))
+  const fees = await feeViews(deals, mods)
+  const now = new Date()
+  return deals.map(({ organization, closerId, feeSnapshot, ...d }) => {
+    const fee = fees.get(d.id)!
+    const negociador = closerId
+      ? (d.status === DealStatus.IN_NEGOTIATION && !claimActive(d.claimExpiresAt, now) ? 'RESERVA_VENCIDA' : 'ATRIBUIDO')
+      : 'SEM_NEGOCIADOR'
+    return {
+      ...d,
+      organization: { name: organization.name },
+      feeSnapshot,
+      fee,
+      closerBadge: closerId ? fee.closerBadge : null,
+      negociador,
+    }
+  })
 }
 
 // 1. Mesas criadas pelo usuário logado (Minhas Mesas)
 export async function getDealsByUser(_userId?: string) {
   try {
     const user = await requireUser()
-    const deals = await prisma.deal.findMany({
-      where: { createdById: user.id },
-      include: {
-        organization: { select: { name: true, enabledModules: true } },
-        createdBy: { select: { name: true, email: true } },
-        feeSnapshot: true,
-        closer: { select: { badge: { select: { level: true } } } },
-      },
-      orderBy: { createdAt: 'desc' },
-    })
-    return { success: true, data: await withEmpresaBadges(deals) }
+    const deals = await prisma.deal.findMany({ where: { createdById: user.id }, include: EMPRESA_INCLUDE, orderBy: { createdAt: 'desc' } })
+    return { success: true, data: await empresaView(deals) }
   } catch (error) {
     console.error('Erro ao buscar mesas do usuário:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao carregar suas mesas de negociação.') }
   }
-}
-
-type WithBadges = { organization: { enabledModules: string[] } & Record<string, unknown>; closer: { badge: { level: number } | null } | null }
-// Empresa vê o badge do Closer (nunca quem é) e esconde detalhes internos de módulos.
-async function withEmpresaBadges<T extends WithBadges>(deals: T[]) {
-  const nameOf = await badgeNamer()
-  return deals.map(({ closer, organization, ...d }) => {
-    const { enabledModules, ...org } = organization
-    return { ...d, organization: org, closerBadge: isBadgesEnabled(enabledModules) ? nameOf('CLOSER', closer?.badge?.level) : null }
-  })
 }
 
 // 2. Mesas de uma Organização (somente membros)
@@ -97,31 +102,29 @@ export async function getDealsByOrganization(organizationId: string) {
     if (!(await isOrgMember(user.id, organizationId))) {
       return { success: false, error: 'Você não tem acesso a esta empresa.' }
     }
-    const deals = await prisma.deal.findMany({
-      where: { organizationId },
-      include: {
-        createdBy: { select: { name: true, email: true } },
-        organization: { select: { enabledModules: true } },
-        feeSnapshot: true,
-        closer: { select: { badge: { select: { level: true } } } },
-      },
-      orderBy: { createdAt: 'desc' },
-    })
-    return { success: true, data: await withEmpresaBadges(deals) }
+    const deals = await prisma.deal.findMany({ where: { organizationId }, include: EMPRESA_INCLUDE, orderBy: { createdAt: 'desc' } })
+    return { success: true, data: await empresaView(deals) }
   } catch (error) {
     console.error('Erro ao buscar deals:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao carregar negociações.') }
   }
 }
 
-// 3. Pool de mesas (Cockpit do Closer) — somente negociadores
+// 3. Pool do Closer. Duplo-Cego: só o perfil qualificado e o badge da empresa, nunca nome nem autor.
+// Mostra mesas abertas livres (ou com reserva vencida) e todas as mesas deste closer.
 export async function getAllDeals() {
   try {
-    await requireCloser()
-    // Duplo-Cego: o Closer vê só o perfil qualificado da empresa (nunca nome nem autor) e o badge dela.
-    // Rascunhos ainda não foram abertos para os Closers.
+    const user = await requireCloser()
+    const now = new Date()
+    const myOrgs = (await prisma.usersOnOrganizations.findMany({ where: { userId: user.id }, select: { organizationId: true } })).map(o => o.organizationId)
     const deals = await prisma.deal.findMany({
-      where: { status: { not: DealStatus.DRAFT } },
+      where: {
+        organizationId: { notIn: myOrgs },
+        OR: [
+          { closerId: user.id, status: { not: DealStatus.DRAFT } },
+          { status: DealStatus.IN_NEGOTIATION, OR: [{ closerId: null }, { claimExpiresAt: null }, { claimExpiresAt: { lte: now } }] },
+        ],
+      },
       include: {
         organization: {
           select: {
@@ -133,12 +136,27 @@ export async function getAllDeals() {
       },
       orderBy: { createdAt: 'desc' },
     })
-    const nameOf = await badgeNamer()
-    const data = deals.map(({ organization, ...d }) => {
-      const { enabledModules, badge, ...perfil } = organization
-      return { ...d, organization: perfil, companyBadge: isBadgesEnabled(enabledModules) ? nameOf('COMPANY', badge?.level) : null }
+    const mods = new Map(deals.map(d => [d.organizationId, d.organization.enabledModules]))
+    // Mesa de outro closer com reserva vencida: estimar com o badge de quem está olhando.
+    const fees = await feeViews(deals.map(d => (d.closerId === user.id ? d : { ...d, closerId: null })), mods, user.id)
+    const cap = await closerCapacity(user.id)
+    const data = deals.map(({ organization, closerId, organizationId: _o, createdById: _c, feeSnapshot: _f, ...d }) => {
+      const { enabledModules: _m, badge: _b, ...perfil } = organization
+      const fee = fees.get(d.id)!
+      const minha = closerId === user.id
+      const reserva = minha && (d.status !== DealStatus.IN_NEGOTIATION || claimActive(d.claimExpiresAt, now)) ? 'SUA' : 'LIVRE'
+      return {
+        ...d,
+        organization: perfil,
+        companyBadge: fee.companyBadge,
+        reserva,
+        claimExpiresAt: reserva === 'SUA' ? d.claimExpiresAt : null,
+        // O closer vê só a parte dele e o fee total; nunca o ganho líquido da empresa.
+        fee: { feePct: fee.feePct, feeValue: fee.feeValue, closerSharePct: fee.closerSharePct, closerValue: fee.closerValue, frozen: fee.frozen },
+      }
     })
-    return { success: true, data }
+    const ativas = data.filter(d => d.reserva === 'SUA' && (d.status === 'IN_NEGOTIATION' || d.status === 'PENDING_APPROVAL')).length
+    return { success: true, data, capacity: { max: cap.max, used: ativas, tierName: cap.tierName, claimHours: cap.claimHours } }
   } catch (error) {
     console.error('Erro ao buscar todas as negociações:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao carregar mesas ativas.') }
@@ -285,204 +303,282 @@ export async function submitPublicDemand(data: CreateDealDTO) {
   }
 }
 
-// 5. Submeter proposta (somente negociadores)
-export async function submeterProposta(dealId: string, proposedUnitPrice: number) {
+// ---------- Núcleo: contexto da mesa e transição segura ----------
+
+type Ctx = {
+  user: Awaited<ReturnType<typeof requireUser>>
+  deal: NonNullable<Awaited<ReturnType<typeof prisma.deal.findUnique>>>
+  actor: Actor
+}
+
+async function loadCtx(dealId: string): Promise<Ctx | { error: string }> {
+  const user = await requireUser()
+  const deal = await prisma.deal.findUnique({ where: { id: dealId } })
+  if (!deal) return { error: 'Mesa não encontrada.' }
+  const isMember = await isOrgMember(user.id, deal.organizationId)
+  const actor = actorFor({ isMember, isCloser: isCloser(user), userId: user.id, closerId: deal.closerId, claimExpiresAt: deal.claimExpiresAt, status: deal.status })
+  if (!actor) return { error: 'Você não tem acesso a esta mesa.' }
+  return { user, deal, actor }
+}
+
+/**
+ * Aplica a mudança só se a mesa ainda estiver no status lido (evita duas aprovações ou
+ * proposta em cima de contraproposta). Devolve false se outra pessoa mudou a mesa antes.
+ */
+async function transition(dealId: string, from: DealStatus, data: Prisma.DealUncheckedUpdateManyInput) {
+  const r = await prisma.deal.updateMany({ where: { id: dealId, status: from }, data })
+  return r.count === 1
+}
+
+const STALE = 'A mesa mudou enquanto você agia. Atualize a página e tente de novo.'
+
+// 5. Closer assume a mesa: exclusividade por algumas horas, limitada pela capacidade do badge.
+export async function assumirMesa(dealId: string) {
   try {
-    const closerUser = await requireCloser()
-    if (!Number.isFinite(proposedUnitPrice) || proposedUnitPrice <= 0) {
-      return { success: false, error: 'Informe um valor unitário válido.' }
+    const user = await requireCloser()
+    const deal = await prisma.deal.findUnique({ where: { id: dealId } })
+    if (!deal) return { success: false, error: 'Mesa não encontrada.' }
+    if (await isOrgMember(user.id, deal.organizationId)) return { success: false, error: 'Você não pode negociar uma mesa da sua própria empresa.' }
+    const now = new Date()
+    if (!claimAvailable(deal, user.id, now)) {
+      return { success: false, error: deal.status === DealStatus.IN_NEGOTIATION ? 'Outro negociador já está com esta mesa.' : 'Esta mesa não está aberta.' }
     }
-
-    const currentDeal = await prisma.deal.findUnique({ where: { id: dealId } })
-    if (!currentDeal) return { success: false, error: 'Mesa não encontrada.' }
-    if (currentDeal.status !== DealStatus.IN_NEGOTIATION && currentDeal.status !== DealStatus.DRAFT) {
-      return { success: false, error: 'Esta mesa não está aberta para propostas.' }
-    }
-
-    const qty = currentDeal.quantity || 1
-    const targetUnit = currentDeal.targetValue ?? 0
-
-    if (proposedUnitPrice >= targetUnit) {
-      return { success: false, error: 'O valor unitário negociado deve ser menor que o valor pago atualmente.' }
-    }
-
-    const totalTarget = targetUnit * qty
-    const totalProposed = proposedUnitPrice * qty
-    const totalSaving = totalTarget - totalProposed
-    const percentualSaving = (totalSaving / totalTarget) * 100
-
-    if (percentualSaving < 3) {
-      return { success: false, error: `O saving de ${percentualSaving.toFixed(1)}% é inferior ao mínimo de 3% necessário para a mesa.` }
-    }
-
-    const updated = await prisma.deal.update({
-      where: { id: dealId },
-      data: {
-        currentValue: proposedUnitPrice,
-        savingValue: totalSaving,
-        status: DealStatus.PENDING_APPROVAL,
-        // O primeiro closer a propor fica registrado na mesa (base dos badges do closer).
-        ...(currentDeal.closerId ? {} : { closerId: closerUser.id }),
+    const cap = await closerCapacity(user.id)
+    const ativas = await prisma.deal.count({
+      where: {
+        closerId: user.id, id: { not: dealId },
+        OR: [{ status: DealStatus.PENDING_APPROVAL }, { status: DealStatus.IN_NEGOTIATION, claimExpiresAt: { gt: now } }],
       },
     })
-    await logRound(dealId, 'PROPOSTA', 'CLOSER', closerUser.id, proposedUnitPrice,
-      `Saving de ${percentualSaving.toFixed(1)}% sobre o preço atual.`)
+    if (ativas >= cap.max) {
+      return { success: false, error: `Seu badge ${cap.tierName} permite ${cap.max} mesas ao mesmo tempo. Conclua ou libere uma antes.` }
+    }
+    const expires = new Date(now.getTime() + cap.claimHours * 3_600_000)
+    const renovando = deal.closerId === user.id
+    // Condição extra: ninguém pegou a mesa entre a leitura e a gravação.
+    const r = await prisma.deal.updateMany({
+      where: {
+        id: dealId, status: DealStatus.IN_NEGOTIATION,
+        OR: [{ closerId: null }, { closerId: user.id }, { claimExpiresAt: null }, { claimExpiresAt: { lte: now } }],
+      },
+      data: { closerId: user.id, claimedAt: renovando ? deal.claimedAt ?? now : now, claimExpiresAt: expires },
+    })
+    if (r.count !== 1) return { success: false, error: 'Outro negociador assumiu esta mesa agora há pouco.' }
+    if (!renovando) {
+      await logRound(dealId, 'NOTA', 'SISTEMA', null, null, `Mesa assumida por um negociador ${cap.tierName}. Exclusividade de ${cap.claimHours}h.`)
+      await notify(await orgMemberIds(deal.organizationId), 'MESA_ASSUMIDA', `Um negociador assumiu "${deal.title}"`,
+        `Um Closer ${cap.tierName} está negociando sua mesa. Exclusividade até ${expires.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.`)
+    }
+    revalidateDeals()
+    return { success: true, data: { claimExpiresAt: expires.toISOString() } }
+  } catch (error) {
+    console.error('Erro ao assumir mesa:', error)
+    return { success: false, error: authErrorMessage(error, 'Erro ao assumir a mesa.') }
+  }
+}
+
+// 6. Liberar a mesa: o closer desiste, ou a empresa troca de negociador (com motivo).
+export async function liberarMesa(dealId: string, reason?: string) {
+  try {
+    const ctx = await loadCtx(dealId)
+    if ('error' in ctx) return { success: false, error: ctx.error }
+    const { deal, actor, user } = ctx
+    const chk = canDo('RELEASE', deal.status, actor)
+    if (!chk.ok) return { success: false, error: chk.error }
+    if (!deal.closerId) return { success: false, error: 'Não há negociador nesta mesa.' }
+    if (deal.status === DealStatus.PENDING_APPROVAL) {
+      return { success: false, error: 'Há uma proposta aguardando sua decisão. Aprove ou contraproponha antes de trocar o negociador.' }
+    }
+    const motivo = reason?.trim()
+    if (actor === 'EMPRESA' && (!motivo || motivo.length < 3)) return { success: false, error: 'Informe o motivo da troca de negociador.' }
+    const ok = await transition(dealId, deal.status, { closerId: null, claimedAt: null, claimExpiresAt: null })
+    if (!ok) return { success: false, error: STALE }
+    const quem = actor === 'EMPRESA' ? 'EMPRESA' : 'CLOSER'
+    await logRound(dealId, 'NOTA', quem, user.id, null, actor === 'EMPRESA' ? `Negociador liberado pela empresa: ${motivo}` : 'O negociador liberou a mesa. Ela voltou para o pool.')
+    if (actor === 'EMPRESA') await notify([deal.closerId], 'MESA_LIBERADA', `Você foi liberado de "${deal.title}"`, `A empresa trocou o negociador. Motivo: ${motivo}`)
+    else await notify(await orgMemberIds(deal.organizationId), 'MESA_LIBERADA', `"${deal.title}" voltou para o pool`, 'O negociador liberou a mesa. Outro Closer pode assumi-la.')
+    revalidateDeals()
+    return { success: true }
+  } catch (error) {
+    console.error('Erro ao liberar mesa:', error)
+    return { success: false, error: authErrorMessage(error, 'Erro ao liberar a mesa.') }
+  }
+}
+
+// 7. Proposta do closer que está com a mesa. Saving calculado no servidor.
+export async function submeterProposta(dealId: string, proposedUnitPrice: number, note?: string) {
+  try {
+    const user = await requireCloser()
+    let ctx = await loadCtx(dealId)
+    if ('error' in ctx) return { success: false, error: ctx.error }
+    // Mesa livre: assumir automaticamente na primeira proposta (respeita capacidade e exclusividade).
+    if (ctx.actor === 'CLOSER_OTHER' && claimAvailable(ctx.deal, user.id)) {
+      const claim = await assumirMesa(dealId)
+      if (!claim.success) return { success: false, error: claim.error }
+      ctx = await loadCtx(dealId)
+      if ('error' in ctx) return { success: false, error: ctx.error }
+    }
+    const { deal, actor } = ctx
+    const chk = canDo('PROPOSE', deal.status, actor)
+    if (!chk.ok) return { success: false, error: chk.error }
+
+    const p = checkProposal(deal.targetValue ?? 0, proposedUnitPrice, deal.quantity || 1)
+    if (!p.ok) return { success: false, error: p.error }
+
+    const ok = await transition(dealId, DealStatus.IN_NEGOTIATION, {
+      currentValue: proposedUnitPrice, savingValue: p.saving, status: DealStatus.PENDING_APPROVAL,
+    })
+    if (!ok) return { success: false, error: STALE }
+    const texto = `Saving de ${p.savingPct.toFixed(1)}% sobre o preço atual.${note?.trim() ? ` ${note.trim()}` : ''}`
+    await logRound(dealId, 'PROPOSTA', 'CLOSER', user.id, proposedUnitPrice, texto)
+    await notify(await orgMemberIds(deal.organizationId), 'PROPOSTA', `Nova proposta em "${deal.title}"`,
+      `Saving de ${p.savingPct.toFixed(1)}% (${p.saving.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}). Aprove ou contraproponha no Deal Desk.`)
 
     revalidateDeals()
-    return { success: true, data: updated }
+    return { success: true, data: { savingValue: p.saving, savingPct: p.savingPct } }
   } catch (error) {
     console.error('Erro ao submeter proposta:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao registrar proposta.') }
   }
 }
 
-// Somente membros da empresa dona da mesa podem agir sobre ela.
-async function requireDealOwnerOrg(dealId: string) {
-  const user = await requireUser()
-  const deal = await prisma.deal.findUnique({ where: { id: dealId } })
-  if (!deal) return { error: 'Mesa não encontrada.' as const }
-  if (!(await isOrgMember(user.id, deal.organizationId))) {
-    return { error: 'Você não tem acesso a esta mesa.' as const }
-  }
-  return { deal, user }
-}
-
-// 6. Publicar um rascunho para os Closers
+// 8. Publicar um rascunho para os Closers
 export async function publicarMesa(dealId: string) {
   try {
-    const check = await requireDealOwnerOrg(dealId)
-    if ('error' in check) return { success: false, error: check.error }
-    if (check.deal.status !== DealStatus.DRAFT) {
-      return { success: false, error: 'Só rascunhos podem ser publicados.' }
-    }
-    const updated = await prisma.deal.update({ where: { id: dealId }, data: { status: DealStatus.IN_NEGOTIATION } })
-    await logRound(dealId, 'PUBLICADA', 'EMPRESA', check.user.id, null, 'Mesa aberta para os Closers.')
+    const ctx = await loadCtx(dealId)
+    if ('error' in ctx) return { success: false, error: ctx.error }
+    const chk = canDo('PUBLISH', ctx.deal.status, ctx.actor)
+    if (!chk.ok) return { success: false, error: chk.error }
+    if (!(ctx.deal.targetValue && ctx.deal.targetValue > 0)) return { success: false, error: 'Defina o preço atual antes de publicar.' }
+    const ok = await transition(dealId, DealStatus.DRAFT, { status: DealStatus.IN_NEGOTIATION })
+    if (!ok) return { success: false, error: STALE }
+    await logRound(dealId, 'PUBLICADA', 'EMPRESA', ctx.user.id, null, 'Mesa aberta para os Closers.')
     revalidateDeals()
-    return { success: true, data: updated }
+    return { success: true }
   } catch (error) {
     console.error('Erro ao publicar mesa:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao publicar a mesa.') }
   }
 }
 
-// 7. Aprovar Saving
+// 9. Aprovar: recalcula o saving pelo preço proposto, congela o fee pelos badges e promove na hora.
 export async function aprovarSaving(dealId: string) {
   try {
-    const check = await requireDealOwnerOrg(dealId)
-    if ('error' in check) return { success: false, error: check.error }
-    if (check.deal.status !== DealStatus.PENDING_APPROVAL) {
-      return { success: false, error: 'Só é possível aprovar mesas aguardando aprovação.' }
-    }
+    const ctx = await loadCtx(dealId)
+    if ('error' in ctx) return { success: false, error: ctx.error }
+    const { deal, actor, user } = ctx
+    const chk = canDo('APPROVE', deal.status, actor)
+    if (!chk.ok) return { success: false, error: chk.error }
+    const p = checkProposal(deal.targetValue ?? 0, deal.currentValue ?? 0, deal.quantity || 1, 0)
+    if (!p.ok) return { success: false, error: 'A proposta desta mesa é inválida. Peça uma nova proposta.' }
 
-    const updated = await prisma.deal.update({
-      where: { id: dealId },
-      data: { status: DealStatus.APPROVED, approvedAt: new Date() },
+    const ok = await transition(dealId, DealStatus.PENDING_APPROVAL, {
+      status: DealStatus.APPROVED, approvedAt: new Date(), savingValue: p.saving, claimExpiresAt: null,
     })
-    // Congela fee e split da mesa (snapshot imutável) e recalcula badges se o módulo estiver ligado.
+    if (!ok) return { success: false, error: STALE }
     await freezeFeeAndRecalc(dealId)
-    await logRound(dealId, 'APROVADA', 'EMPRESA', check.user.id, check.deal.currentValue, 'Proposta aprovada pela empresa.')
-
+    await logRound(dealId, 'APROVADA', 'EMPRESA', user.id, deal.currentValue, 'Proposta aprovada pela empresa.')
+    const snap = await prisma.dealFeeSnapshot.findUnique({ where: { dealId } })
+    if (deal.closerId) {
+      await notify([deal.closerId], 'APROVADA', `Proposta aprovada em "${deal.title}"`,
+        snap ? `Sua comissão: ${snap.closerValue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} (${snap.closerSharePct}% do fee).` : 'A empresa aprovou sua proposta.')
+    }
     revalidateDeals()
-    return { success: true, data: updated }
+    return { success: true, data: { feeSnapshot: snap } }
   } catch (error) {
     console.error('Erro ao aprovar saving:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao aprovar o saving da mesa.') }
   }
 }
 
-// 8. Contraproposta: a empresa recusa a proposta e a mesa volta para negociação
+// 10. Contraproposta: a mesa volta ao closer, que ganha a exclusividade renovada para responder.
 export async function contraproporMesa(dealId: string, input: { note?: string; counterUnitPrice?: number }) {
   try {
-    const check = await requireDealOwnerOrg(dealId)
-    if ('error' in check) return { success: false, error: check.error }
-    const { deal, user } = check
-    if (deal.status !== DealStatus.PENDING_APPROVAL) {
-      return { success: false, error: 'Só é possível contrapropor quando há uma proposta aguardando aprovação.' }
-    }
+    const ctx = await loadCtx(dealId)
+    if ('error' in ctx) return { success: false, error: ctx.error }
+    const { deal, actor, user } = ctx
+    const chk = canDo('COUNTER', deal.status, actor)
+    if (!chk.ok) return { success: false, error: chk.error }
     const note = input.note?.trim()
-    const counter = input.counterUnitPrice
-    if (!note && !(counter && counter > 0)) {
-      return { success: false, error: 'Explique o motivo ou informe um preço de contraproposta.' }
-    }
-    if (counter !== undefined && counter !== null && counter > 0 && counter >= (deal.targetValue ?? Infinity)) {
-      return { success: false, error: 'A contraproposta deve ser menor que o preço pago hoje.' }
-    }
+    const counter = input.counterUnitPrice && input.counterUnitPrice > 0 ? input.counterUnitPrice : null
+    if (!note && !counter) return { success: false, error: 'Explique o motivo ou informe um preço de contraproposta.' }
+    if (counter && counter >= (deal.targetValue ?? Infinity)) return { success: false, error: 'A contraproposta deve ser menor que o preço pago hoje.' }
+    if (counter && deal.currentValue && counter >= deal.currentValue) return { success: false, error: 'A contraproposta deve ser menor que a proposta recebida.' }
 
-    const updated = await prisma.deal.update({
-      where: { id: dealId },
-      data: {
-        status: DealStatus.IN_NEGOTIATION,
-        savingValue: 0,
-        currentValue: counter && counter > 0 ? counter : deal.currentValue,
-      },
+    const { claimHours } = (await loadBadgeSettings()).config
+    const ok = await transition(dealId, DealStatus.PENDING_APPROVAL, {
+      status: DealStatus.IN_NEGOTIATION, savingValue: 0,
+      currentValue: counter ?? deal.currentValue,
+      claimExpiresAt: deal.closerId ? new Date(Date.now() + claimHours * 3_600_000) : null,
     })
-    await logRound(dealId, 'CONTRAPROPOSTA', 'EMPRESA', user.id, counter && counter > 0 ? counter : null, note || 'Proposta recusada.')
-
+    if (!ok) return { success: false, error: STALE }
+    await logRound(dealId, 'CONTRAPROPOSTA', 'EMPRESA', user.id, counter, note || 'Proposta recusada.')
+    if (deal.closerId) {
+      await notify([deal.closerId], 'CONTRAPROPOSTA', `Contraproposta em "${deal.title}"`,
+        `${counter ? `Alvo da empresa: ${counter.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} por unidade. ` : ''}${note ?? ''} Você tem ${claimHours}h de exclusividade para responder.`)
+    }
     revalidateDeals()
-    return { success: true, data: updated }
+    return { success: true }
   } catch (error) {
     console.error('Erro na contraproposta:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao enviar a contraproposta.') }
   }
 }
 
-// 9. Cancelar mesa (motivo obrigatório; mesa concluída não pode ser cancelada)
+// 11. Cancelar mesa (motivo obrigatório)
 export async function cancelarMesa(dealId: string, reason: string) {
   try {
-    const check = await requireDealOwnerOrg(dealId)
-    if ('error' in check) return { success: false, error: check.error }
-    const { deal, user } = check
-    if (deal.status === DealStatus.APPROVED || deal.status === DealStatus.COMPLETED) {
-      return { success: false, error: 'Uma mesa concluída não pode ser cancelada.' }
-    }
-    if (deal.status === DealStatus.REJECTED) return { success: false, error: 'A mesa já está cancelada.' }
+    const ctx = await loadCtx(dealId)
+    if ('error' in ctx) return { success: false, error: ctx.error }
+    const { deal, actor, user } = ctx
+    const chk = canDo('CANCEL', deal.status, actor)
+    if (!chk.ok) return { success: false, error: chk.error }
     const motivo = reason?.trim()
     if (!motivo || motivo.length < 3) return { success: false, error: 'Informe o motivo do cancelamento.' }
-
-    const updated = await prisma.deal.update({
-      where: { id: dealId },
-      data: { status: DealStatus.REJECTED, closedReason: motivo.slice(0, 500), savingValue: 0 },
-    })
+    const ok = await transition(dealId, deal.status, { status: DealStatus.REJECTED, closedReason: motivo.slice(0, 500), savingValue: 0, claimExpiresAt: null })
+    if (!ok) return { success: false, error: STALE }
     await logRound(dealId, 'CANCELADA', 'EMPRESA', user.id, null, motivo)
-
+    if (deal.closerId) await notify([deal.closerId], 'CANCELADA', `Mesa "${deal.title}" cancelada`, `Motivo: ${motivo}`)
     revalidateDeals()
-    return { success: true, data: updated }
+    return { success: true }
   } catch (error) {
     console.error('Erro ao cancelar mesa:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao cancelar mesa.') }
   }
 }
 
-// 10. Ajustar o prazo de uma mesa aberta
+// 12a. Ajustar o prazo de uma mesa aberta
 export async function definirPrazo(dealId: string, days: number) {
   try {
-    const check = await requireDealOwnerOrg(dealId)
-    if ('error' in check) return { success: false, error: check.error }
-    const open: DealStatus[] = [DealStatus.DRAFT, DealStatus.IN_NEGOTIATION, DealStatus.PENDING_APPROVAL]
-    if (!open.includes(check.deal.status)) return { success: false, error: 'Esta mesa já foi encerrada.' }
+    const ctx = await loadCtx(dealId)
+    if ('error' in ctx) return { success: false, error: ctx.error }
+    const chk = canDo('SET_DUE', ctx.deal.status, ctx.actor)
+    if (!chk.ok) return { success: false, error: chk.error }
     const dueDate = dueDateFromDays(days)
     if (!dueDate) return { success: false, error: 'Informe um prazo válido em dias.' }
-    const updated = await prisma.deal.update({ where: { id: dealId }, data: { dueDate } })
-    await logRound(dealId, 'NOTA', 'EMPRESA', check.user.id, null, `Prazo ajustado para ${Math.min(Math.max(Math.floor(days), 1), 120)} dia(s).`)
+    const ok = await transition(dealId, ctx.deal.status, { dueDate })
+    if (!ok) return { success: false, error: STALE }
+    await logRound(dealId, 'NOTA', 'EMPRESA', ctx.user.id, null, `Prazo ajustado para ${Math.min(Math.max(Math.floor(days), 1), 120)} dia(s).`)
     revalidateDeals()
-    return { success: true, data: updated }
+    return { success: true }
   } catch (error) {
     console.error('Erro ao definir prazo:', error)
     return { success: false, error: authErrorMessage(error, 'Erro ao ajustar o prazo.') }
   }
 }
 
-// 11. Nota na linha do tempo da mesa (empresa dona ou Closer)
+// 12b. Nota na linha do tempo (empresa dona ou closer da mesa)
 export async function registrarNota(dealId: string, note: string) {
   try {
-    const user = await requireUser()
     const text = note?.trim()
     if (!text) return { success: false, error: 'Escreva a nota.' }
-    const deal = await prisma.deal.findUnique({ where: { id: dealId }, select: { organizationId: true } })
-    if (!deal) return { success: false, error: 'Mesa não encontrada.' }
-    const member = await isOrgMember(user.id, deal.organizationId)
-    if (!member && !isCloser(user)) return { success: false, error: 'Você não tem acesso a esta mesa.' }
-    await logRound(dealId, 'NOTA', member ? 'EMPRESA' : 'CLOSER', user.id, null, text)
+    const ctx = await loadCtx(dealId)
+    if ('error' in ctx) return { success: false, error: ctx.error }
+    const chk = canDo('NOTE', ctx.deal.status, ctx.actor)
+    if (!chk.ok) return { success: false, error: chk.error }
+    await logRound(dealId, 'NOTA', ctx.actor === 'EMPRESA' ? 'EMPRESA' : 'CLOSER', ctx.user.id, null, text)
+    const para = ctx.actor === 'EMPRESA' ? (ctx.deal.closerId ? [ctx.deal.closerId] : []) : await orgMemberIds(ctx.deal.organizationId)
+    await notify(para, 'NOTA', `Nova nota em "${ctx.deal.title}"`, text.slice(0, 200))
     return { success: true }
   } catch (error) {
     console.error('Erro ao registrar nota:', error)
@@ -494,11 +590,11 @@ export async function registrarNota(dealId: string, note: string) {
 export async function getDealRounds(dealId: string) {
   try {
     const user = await requireUser()
-    const deal = await prisma.deal.findUnique({ where: { id: dealId }, select: { organizationId: true } })
+    const deal = await prisma.deal.findUnique({ where: { id: dealId }, select: { organizationId: true, closerId: true, status: true } })
     if (!deal) return { success: false, error: 'Mesa não encontrada.' }
-    if (!(await isOrgMember(user.id, deal.organizationId)) && !isCloser(user)) {
-      return { success: false, error: 'Você não tem acesso a esta mesa.' }
-    }
+    const member = await isOrgMember(user.id, deal.organizationId)
+    const podeVer = member || (isCloser(user) && (deal.closerId === user.id || deal.status === DealStatus.IN_NEGOTIATION))
+    if (!podeVer) return { success: false, error: 'Você não tem acesso a esta mesa.' }
     const rounds = await prisma.dealRound.findMany({
       where: { dealId },
       orderBy: { createdAt: 'asc' },

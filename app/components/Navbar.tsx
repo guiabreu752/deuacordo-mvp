@@ -23,7 +23,7 @@ const menuItems = [
   {
     label: 'Planos',
     dropdown: [
-      { icon: '⚡', title: 'Success Fee (20%)',   desc: 'Você só paga 20% sobre a economia real comprovada.',  href: '/#planos' },
+      { icon: '⚡', title: 'Success Fee',   desc: 'Você só paga sobre a economia real, e a taxa cai com o seu badge.',  href: '/#planos' },
       { icon: '🛡️', title: 'Garantia Risco Zero', desc: 'Sem economia = zero custo. Sem mensalidades.',        href: '/#planos' },
     ],
   },
