@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { ADMIN_COOKIE, isAdminSession } from '@/lib/admin-session'
 
-// Protege as telas de administração (Pulse e Academy) com a sessão de admin assinada.
+// Protege as telas de administração com a sessão de admin assinada.
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
   const isLoginPage = pathname === '/admin/login'
@@ -24,9 +24,6 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     '/dashboard/admin/:path*',
-    '/dashboard/pulse/admin/:path*',
-    '/pulse/admin/:path*',
-    '/academy/admin/:path*',
     '/admin/login',
   ],
 }

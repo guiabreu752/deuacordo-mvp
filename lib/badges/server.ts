@@ -3,7 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { DealStatus } from '@prisma/client'
 import { DEFAULT_CONFIG, DEFAULT_TIERS } from './defaults'
 import { evaluateBadge, metricValue, windowTotals } from './engine'
-import { badgeFee, legacyFee } from './fees'
+import { badgeFee, dealValueOf, legacyFee } from './fees'
 import { buildSnapshot } from './snapshot'
 import { notify } from '@/lib/notifications'
 import type { ApprovedDeal, BadgeConfig, BadgeSide, BadgeTier } from './types'
@@ -125,20 +125,24 @@ export async function recalcBadge(side: BadgeSide, subjectId: string, now = new 
 }
 
 /**
- * Calcula o fee da mesa que acabou de ser aprovada. Com o módulo ligado usa os badges vigentes
- * (antes de esta mesa influenciar a promoção); desligado, a regra antiga 20% e 70/30.
+ * Fee da mesa que acabou de ser aprovada: % do valor do acordo (preço negociado x quantidade).
+ * Módulo ligado: badges vigentes antes desta mesa contar para promoção. Desligado: taxa fixa.
  */
-export async function computeDealFee(deal: { organizationId: string; closerId: string | null; savingValue: number | null }, orgModules: string[], now = new Date()) {
-  const saving = deal.savingValue ?? 0
+export async function computeDealFee(
+  deal: { organizationId: string; closerId: string | null; currentValue: number | null; quantity: number | null },
+  orgModules: string[],
+  now = new Date(),
+) {
+  const value = dealValueOf(deal.currentValue, deal.quantity)
   if (!isBadgesEnabled(orgModules)) {
-    return { fee: legacyFee(saving), company: null, closer: null, badgesApplied: false }
+    return { fee: legacyFee(value), company: null, closer: null, badgesApplied: false }
   }
   const { config, tiers } = await loadBadgeSettings()
   const companyBadge = await ensureBadge('COMPANY', deal.organizationId, now, config.metric)
   const closerBadge = deal.closerId ? await ensureBadge('CLOSER', deal.closerId, now, config.metric) : null
   const company = tierAt(tiers, 'COMPANY', companyBadge.level)
   const closer = closerBadge ? tierAt(tiers, 'CLOSER', closerBadge.level) : null
-  return { fee: badgeFee(saving, company, closer, config), company, closer, badgesApplied: true }
+  return { fee: badgeFee(value, company, closer, config), company, closer, badgesApplied: true }
 }
 
 /** Grava o snapshot imutável e, se o módulo estiver ligado, dispara a promoção. Nunca derruba a aprovação. */
@@ -149,7 +153,7 @@ export async function freezeFeeAndRecalc(dealId: string) {
     const existing = await prisma.dealFeeSnapshot.findUnique({ where: { dealId } })
     if (!existing) {
       const calc = await computeDealFee(deal, deal.organization.enabledModules)
-      const snap = buildSnapshot({ badgesApplied: calc.badgesApplied, company: calc.company, closer: calc.closer, fee: calc.fee })
+      const snap = buildSnapshot({ badgesApplied: calc.badgesApplied, company: calc.company, closer: calc.closer, fee: calc.fee, savingValue: deal.savingValue ?? 0 })
       await prisma.dealFeeSnapshot.create({ data: { dealId, ...snap } })
       if (calc.fee.marginAdjusted && calc.fee.log) {
         await prisma.dealRound.create({ data: { dealId, kind: 'NOTA', authorRole: 'SISTEMA', note: calc.fee.log } })
@@ -192,7 +196,7 @@ export interface BadgeOverview {
   activityRequired: number
   graceEndsAt: string | null
   shortfall: { metric: number; activity: number } | null
-  rewardPct: number          // COMPANY: fee sobre o saving; CLOSER: parcela do closer
+  rewardPct: number          // COMPANY: fee sobre o valor do acordo; CLOSER: parte do closer no fee
   maxLevel: number
   maxLevelName: string
   maxLevelYear: number | null
@@ -249,11 +253,15 @@ export async function buildOverview(side: BadgeSide, subjectId: string, now = ne
 // ---------- Fee estimado para mesas em aberto (empresa e closer veem o mesmo cálculo do servidor) ----------
 
 export interface FeeView {
-  feePct: number
+  basis: 'PROPOSTA' | 'ALVO' | 'ATUAL'   // sobre qual preço o valor foi estimado
+  dealValue: number         // valor do acordo (base do fee)
+  feePct: number            // % sobre o valor do acordo
   feeValue: number
+  totalToPay: number        // o que o comprador paga na plataforma: valor + fee
   closerSharePct: number
   closerValue: number
-  netValue: number          // ganho líquido da empresa
+  saving: number            // economia bruta frente ao preço pago hoje
+  netValue: number          // economia líquida: saving - fee (pode ser negativa)
   frozen: boolean           // true = mesa aprovada, valores congelados
   companyBadge: string | null
   closerBadge: string | null
@@ -261,14 +269,31 @@ export interface FeeView {
 
 type FeeInput = {
   id: string
+  status?: string
   organizationId: string
   closerId: string | null
   savingValue: number | null
-  feeSnapshot?: { feePct: number; feeValue: number; closerSharePct: number; closerValue: number; savingValue: number; companyBadge: string | null; closerBadge: string | null } | null
+  currentValue?: number | null
+  targetValue?: number | null
+  quantity?: number | null
+  feeSnapshot?: {
+    feePct: number; feeValue: number; closerSharePct: number; closerValue: number; savingValue: number
+    dealValue?: number | null; feeBase?: string | null; companyBadge: string | null; closerBadge: string | null
+  } | null
+}
+
+/** Preço usado na estimativa: proposta (se houver), senão alvo da empresa, senão o preço atual. */
+function estimateBasis(d: FeeInput): { unit: number; basis: FeeView['basis'] } {
+  const temProposta = d.status === 'PENDING_APPROVAL' || d.status === 'APPROVED' || d.status === 'COMPLETED'
+  const base = d.targetValue ?? 0
+  const cur = d.currentValue ?? 0
+  if (temProposta && cur > 0) return { unit: cur, basis: 'PROPOSTA' }
+  if (cur > 0 && cur < base) return { unit: cur, basis: 'ALVO' }
+  return { unit: base, basis: 'ATUAL' }
 }
 
 /**
- * Calcula o fee de várias mesas de uma vez. Mesa aprovada usa o snapshot congelado.
+ * Fee de várias mesas de uma vez. Mesa aprovada usa o snapshot congelado.
  * Mesa sem closer usa o badge de quem está olhando (`viewerCloserId`), para o closer ver quanto ganharia.
  */
 export async function feeViews(deals: FeeInput[], orgModules: Map<string, string[]>, viewerCloserId?: string | null): Promise<Map<string, FeeView>> {
@@ -285,22 +310,41 @@ export async function feeViews(deals: FeeInput[], orgModules: Map<string, string
   const closerLevel = new Map(closerBadges.map(b => [b.userId!, b.level]))
 
   for (const d of deals) {
-    const saving = Math.max(0, d.savingValue ?? 0)
+    const qty = d.quantity || 1
+    const { unit, basis } = estimateBasis(d)
+    const dealValue = dealValueOf(unit, qty)
+    const saving = Math.max(0, ((d.targetValue ?? 0) - unit) * qty)
+
     if (d.feeSnapshot) {
       const s = d.feeSnapshot
-      out.set(d.id, { feePct: s.feePct, feeValue: s.feeValue, closerSharePct: s.closerSharePct, closerValue: s.closerValue, netValue: s.savingValue - s.feeValue, frozen: true, companyBadge: s.companyBadge, closerBadge: s.closerBadge })
+      const snapValue = s.dealValue ?? dealValue
+      // Snapshot antigo (fee sobre saving): o comprador não paga o valor do acordo pela plataforma.
+      const total = s.feeBase === 'DEAL_VALUE' ? snapValue + s.feeValue : s.feeValue
+      out.set(d.id, {
+        basis: 'PROPOSTA', dealValue: snapValue, feePct: s.feePct, feeValue: s.feeValue, totalToPay: total,
+        closerSharePct: s.closerSharePct, closerValue: s.closerValue, saving: s.savingValue, netValue: s.savingValue - s.feeValue,
+        frozen: true, companyBadge: s.companyBadge, closerBadge: s.closerBadge,
+      })
       continue
     }
+    let f
+    let companyBadge: string | null = null
+    let closerBadge: string | null = null
     if (!isBadgesEnabled(orgModules.get(d.organizationId))) {
-      const f = legacyFee(saving)
-      out.set(d.id, { feePct: f.feePct, feeValue: f.feeValue, closerSharePct: f.closerSharePct, closerValue: f.closerValue, netValue: saving - f.feeValue, frozen: false, companyBadge: null, closerBadge: null })
-      continue
+      f = legacyFee(dealValue)
+    } else {
+      const company = tierAt(tiers, 'COMPANY', orgLevel.get(d.organizationId) ?? 1)
+      const cid = d.closerId ?? viewerCloserId ?? null
+      const closer = tierAt(tiers, 'CLOSER', cid ? closerLevel.get(cid) ?? 1 : 1)
+      f = badgeFee(dealValue, company, closer, config)
+      companyBadge = company.name
+      closerBadge = d.closerId ? closer.name : null
     }
-    const company = tierAt(tiers, 'COMPANY', orgLevel.get(d.organizationId) ?? 1)
-    const cid = d.closerId ?? viewerCloserId ?? null
-    const closer = cid ? tierAt(tiers, 'CLOSER', closerLevel.get(cid) ?? 1) : tierAt(tiers, 'CLOSER', 1)
-    const f = badgeFee(saving, company, closer, config)
-    out.set(d.id, { feePct: f.feePct, feeValue: f.feeValue, closerSharePct: f.closerSharePct, closerValue: f.closerValue, netValue: saving - f.feeValue, frozen: false, companyBadge: company.name, closerBadge: d.closerId ? closer.name : null })
+    out.set(d.id, {
+      basis, dealValue, feePct: f.feePct, feeValue: f.feeValue, totalToPay: dealValue + f.feeValue,
+      closerSharePct: f.closerSharePct, closerValue: f.closerValue, saving, netValue: saving - f.feeValue,
+      frozen: false, companyBadge, closerBadge,
+    })
   }
   return out
 }

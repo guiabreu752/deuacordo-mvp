@@ -231,7 +231,7 @@ function ModalNovaMesa({ onClose, onSalvar, salvando }: {
                 <div>
                   <label className={labelCls}>Modelo de acordo *</label>
                   <select value={form.modeloAcordo} onChange={e => set('modeloAcordo')(e.target.value)} className={inputCls}>
-                    <option value="SAVING_20">Success fee pelo seu badge de relacionamento</option>
+                    <option value="SAVING_20">Fee sobre o valor do acordo, pelo seu badge</option>
                     <option value="OPERACAO_1_5">Taxa fixa: 1,5% do volume</option>
                   </select>
                 </div>
@@ -418,9 +418,11 @@ function ModalDetalhes({ mesa, onClose, onChanged }: {
   const baselineTotal = baselineUnit * qty
   const aberta = ABERTAS.includes(mesa.status)
   const temProposta = mesa.status === 'PENDING_APPROVAL' || mesa.status === 'APPROVED'
-  const saving = temProposta ? (mesa.savingValue ?? 0) : 0
+  const saving = temProposta ? (mesa.fee?.saving ?? mesa.savingValue ?? 0) : 0
   const fee = temProposta ? (mesa.fee?.feeValue ?? 0) : 0
   const liquido = saving - fee
+  const valorAcordo = temProposta ? (mesa.fee?.dealValue ?? 0) : 0
+  const totalPagar = temProposta ? (mesa.fee?.totalToPay ?? 0) : 0
   const pctSaving = baselineTotal > 0 ? ((saving / baselineTotal) * 100).toFixed(1) : '0'
   const metaUnit = mesa.currentValue && mesa.currentValue < baselineUnit ? mesa.currentValue : null
   const metaSaving = metaUnit ? (baselineUnit - metaUnit) * qty : 0
@@ -496,12 +498,15 @@ function ModalDetalhes({ mesa, onClose, onChanged }: {
 
           {temProposta && (
             <div className="rounded-2xl bg-emerald-50 p-4 ring-1 ring-emerald-200">
-              <p className="text-xs font-semibold text-emerald-800">Divisão do saving</p>
+              <p className="text-xs font-semibold text-emerald-800">Pagamento pela plataforma</p>
               <dl className="mt-2 space-y-1.5 text-sm">
-                <div className="flex justify-between"><dt className="text-emerald-900">Saving bruto</dt><dd className="font-semibold text-emerald-900">{brl(saving)}</dd></div>
-                <div className="flex justify-between"><dt className="text-emerald-800">Fee DeuAcordo ({mesa.fee?.feePct}%){mesa.fee?.companyBadge ? ` · badge ${mesa.fee.companyBadge}` : ''}{mesa.fee?.frozen ? ' · congelado' : ''}</dt><dd className="font-semibold text-emerald-800">−{brl(fee)}</dd></div>
-                <div className="flex justify-between border-t border-emerald-200 pt-1.5"><dt className="font-semibold text-emerald-900">Ganho líquido da empresa</dt><dd className="font-bold text-emerald-900">{brl(liquido)}</dd></div>
+                <div className="flex justify-between"><dt className="text-emerald-900">Valor do acordo ({qty.toLocaleString('pt-BR')} × {brl(mesa.currentValue ?? 0)})</dt><dd className="font-semibold text-emerald-900">{brl(valorAcordo)}</dd></div>
+                <div className="flex justify-between"><dt className="text-emerald-800">Fee DeuAcordo ({mesa.fee?.feePct}% do valor){mesa.fee?.companyBadge ? ` · badge ${mesa.fee.companyBadge}` : ''}{mesa.fee?.frozen ? ' · congelado' : ''}</dt><dd className="font-semibold text-emerald-800">+{brl(fee)}</dd></div>
+                <div className="flex justify-between border-t border-emerald-200 pt-1.5"><dt className="font-semibold text-emerald-900">Total a pagar na plataforma</dt><dd className="font-bold text-emerald-900">{brl(totalPagar)}</dd></div>
+                <div className="flex justify-between pt-2 text-xs"><dt className="text-emerald-800">Você pagava hoje</dt><dd className="text-emerald-800">{brl(baselineTotal)}</dd></div>
+                <div className="flex justify-between text-xs"><dt className={liquido >= 0 ? 'font-semibold text-emerald-900' : 'font-semibold text-red-700'}>Economia líquida (já com o fee)</dt><dd className={liquido >= 0 ? 'font-bold text-emerald-900' : 'font-bold text-red-700'}>{brl(liquido)}</dd></div>
               </dl>
+              {liquido < 0 && <p className="mt-2 text-xs font-semibold text-red-700">Com o fee, esta proposta sai mais cara que o preço atual. Contraproponha.</p>}
             </div>
           )}
 
@@ -545,7 +550,7 @@ function ModalDetalhes({ mesa, onClose, onChanged }: {
             <div className="rounded-2xl bg-emerald-900 p-5 text-white">
               <p className="text-base font-bold">Proposta pronta para aprovação</p>
               <p className="mt-1 text-sm text-emerald-100">
-                Economia de <strong>{pctSaving}%</strong>. Ganho líquido depois do fee: <strong>{brl(liquido)}</strong>.
+                Economia de <strong>{pctSaving}%</strong>. Total a pagar na plataforma: <strong>{brl(totalPagar)}</strong> (economia líquida de {brl(liquido)}).
               </p>
               <div className="mt-4 flex flex-col gap-2 sm:flex-row">
                 <button

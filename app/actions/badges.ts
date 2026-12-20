@@ -159,8 +159,37 @@ export async function getPublicFeeTable(): Promise<{ entryPct: number; minPct: n
     const { config, tiers } = await loadBadgeSettings()
     const list = tiers.filter(t => t.side === 'COMPANY').sort((a, b) => a.level - b.level)
       .map(t => ({ name: t.name, feePct: Math.max(t.feePct ?? 0, config.feeFloorPct) }))
-    return { entryPct: list[0]?.feePct ?? 40, minPct: Math.min(...list.map(t => t.feePct)), tiers: list }
+    return { entryPct: list[0]?.feePct ?? 3, minPct: Math.min(...list.map(t => t.feePct)), tiers: list }
   } catch {
-    return { entryPct: 40, minPct: 25, tiers: [] }
+    return { entryPct: 3, minPct: 1.5, tiers: [] }
+  }
+}
+
+/** Números gerais para a página inicial do admin. */
+export async function getAdminOverview() {
+  try {
+    await requireAdmin()
+    const [orgs, users, byStatus, fees] = await Promise.all([
+      prisma.organization.count(),
+      prisma.user.count(),
+      prisma.deal.groupBy({ by: ['status'], _count: { _all: true } }),
+      prisma.dealFeeSnapshot.aggregate({ _sum: { feeValue: true, closerValue: true, platformValue: true, dealValue: true } }),
+    ])
+    const count = (s: string) => byStatus.find(b => b.status === s)?._count._all ?? 0
+    return {
+      success: true,
+      data: {
+        orgs, users,
+        abertas: count('IN_NEGOTIATION') + count('DRAFT'),
+        aguardando: count('PENDING_APPROVAL'),
+        aprovadas: count('APPROVED'),
+        valorAcordos: fees._sum.dealValue ?? 0,
+        feeTotal: fees._sum.feeValue ?? 0,
+        closers: fees._sum.closerValue ?? 0,
+        plataforma: fees._sum.platformValue ?? 0,
+      },
+    }
+  } catch (e) {
+    return { success: false, error: authErrorMessage(e, 'Erro ao carregar o painel.') }
   }
 }

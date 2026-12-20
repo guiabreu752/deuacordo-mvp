@@ -158,11 +158,11 @@ export default function CloserCockpitPage() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <p className="text-[11px] text-slate-400">{m.fee.frozen ? 'Sua comissão' : 'Sua parte do fee'}</p>
-                      <p className="text-lg font-bold text-emerald-700">
-                        {m.fee.closerValue > 0 ? brl(m.fee.closerValue) : `${m.fee.closerSharePct}%`}
+                      <p className="text-[11px] text-slate-400">
+                        {m.fee.frozen ? 'Sua comissão' : m.status === 'PENDING_APPROVAL' ? 'Comissão estimada' : m.fee.basis === 'ALVO' ? 'Comissão se fechar no alvo' : 'Comissão estimada'}
                       </p>
-                      <p className="text-[11px] text-slate-400">fee de {m.fee.feePct}% sobre o saving</p>
+                      <p className="text-lg font-bold text-emerald-700">{brl(m.fee.closerValue)}</p>
+                      <p className="text-[11px] text-slate-400">{m.fee.closerSharePct}% do fee de {m.fee.feePct}% sobre o valor</p>
                     </div>
                   </div>
 
@@ -252,7 +252,8 @@ function ModalProposta({ mesa, onClose, onEnviar }: { mesa: Mesa; onClose: () =>
   const valido = p > 0 && p < base
   const saving = valido ? (base - p) * qty : 0
   const pct = valido ? ((base - p) / base) * 100 : 0
-  const fee = saving * (mesa.fee.feePct / 100)
+  const valorAcordo = valido ? p * qty : 0
+  const fee = valorAcordo * (mesa.fee.feePct / 100)
   const comissao = fee * (mesa.fee.closerSharePct / 100)
 
   async function enviar() {
@@ -276,7 +277,8 @@ function ModalProposta({ mesa, onClose, onEnviar }: { mesa: Mesa; onClose: () =>
         </label>
         <dl className="space-y-1.5 rounded-2xl bg-emerald-50 p-4 text-sm ring-1 ring-emerald-200">
           <div className="flex justify-between"><dt className="text-emerald-900">Saving total</dt><dd className="font-semibold text-emerald-900">{brl(saving)} ({pct.toFixed(1)}%)</dd></div>
-          <div className="flex justify-between"><dt className="text-emerald-800">Fee da plataforma ({mesa.fee.feePct}%)</dt><dd className="text-emerald-800">{brl(fee)}</dd></div>
+          <div className="flex justify-between"><dt className="text-emerald-800">Valor do acordo</dt><dd className="text-emerald-800">{brl(valorAcordo)}</dd></div>
+          <div className="flex justify-between"><dt className="text-emerald-800">Fee da plataforma ({mesa.fee.feePct}% do valor)</dt><dd className="text-emerald-800">{brl(fee)}</dd></div>
           <div className="flex justify-between border-t border-emerald-200 pt-1.5"><dt className="font-semibold text-emerald-900">Sua comissão estimada ({mesa.fee.closerSharePct}%)</dt><dd className="font-bold text-emerald-900">{brl(comissao)}</dd></div>
         </dl>
         <p className="text-[11px] text-slate-400">O valor final é congelado na aprovação, com os badges vigentes naquele momento.</p>

@@ -247,7 +247,7 @@ export default function DashboardHubPage() {
             <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-slate-600">
               {!hasCompany
                 ? 'Leva menos de um minuto. A razão social fica protegida: quem negocia atua em nome da DeuAcordo.'
-                : 'Informe o produto, o preço que você paga hoje e o preço que quer pagar. Um Closer assume a negociação e você só paga sobre o saving, com taxa menor a cada badge.'}
+                : 'Informe o produto, o preço que você paga hoje e o preço que quer pagar. Um Closer assume a negociação e você só paga um percentual do valor quando o acordo fecha, com taxa menor a cada badge.'}
             </p>
             <div className="mt-5">
               <PrimaryButton onClick={() => handleAcessarEmpresa()}>
@@ -453,11 +453,11 @@ export default function DashboardHubPage() {
           <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl sm:p-8">
             <h3 className="text-xl font-bold tracking-tight text-slate-900">Ativar perfil de Closer</h3>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              Entre na rede de negociadores da DeuAcordo e receba <strong>a maior parte do fee</strong> sobre os savings que entregar. Quanto mais saving, maior o seu badge e a sua parte.
+              Entre na rede de negociadores da DeuAcordo e receba <strong>a maior parte do fee</strong> de cada acordo que fechar. Quanto mais você fecha, maior o seu badge e a sua parte.
             </p>
             <div className="mt-5 rounded-2xl bg-emerald-50 p-4 ring-1 ring-emerald-200">
               <p className="text-sm font-semibold text-emerald-900">Sem mensalidade e sem taxa de adesão</p>
-              <p className="mt-0.5 text-sm text-emerald-800">Você ganha só quando entrega economia real.</p>
+              <p className="mt-0.5 text-sm text-emerald-800">Você ganha quando o acordo é aprovado pela empresa.</p>
             </div>
             <div className="mt-6 flex justify-end gap-3">
               <button

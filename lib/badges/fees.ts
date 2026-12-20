@@ -1,14 +1,18 @@
 import type { BadgeConfig, BadgeTier } from './types'
 
-/** Regra antiga (módulo `badges` desligado). Mantida num só lugar. */
-export const LEGACY_FEE_PCT = 20
+// Modelo de cobrança: o fee é um percentual do VALOR DO ACORDO (preço negociado x quantidade),
+// pago pelo comprador na plataforma, que intermedeia o pagamento ao fornecedor. É auditável.
+// O percentual vem do badge da empresa; a parte do closer vem do badge dele.
+
+/** Regra fixa quando o módulo `badges` está desligado para a empresa. */
+export const LEGACY_FEE_PCT = 3
 export const LEGACY_CLOSER_SHARE_PCT = 70
 
 export interface FeeBreakdown {
-  feePct: number
-  closerSharePct: number
+  feePct: number            // % sobre o valor do acordo
+  closerSharePct: number    // % do fee que vai para o closer
   platformSharePct: number
-  savingValue: number
+  dealValue: number         // base de cálculo
   feeValue: number
   closerValue: number
   platformValue: number
@@ -19,15 +23,23 @@ export interface FeeBreakdown {
 const r2 = (n: number) => Math.round(n * 100) / 100
 const r4 = (n: number) => Math.round(n * 10_000) / 10_000
 
-function build(saving: number, feePct: number, closerSharePct: number, adjusted: boolean, log: string | null): FeeBreakdown {
-  const s = Math.max(0, saving)
-  const feeValue = r2((s * feePct) / 100)
-  const closerValue = r2((feeValue * closerSharePct) / 100)
+/** Valor do acordo: preço unitário negociado x quantidade. */
+export function dealValueOf(unitPrice: number | null | undefined, quantity: number | null | undefined): number {
+  const p = Math.max(0, unitPrice ?? 0)
+  const q = Math.max(1, Math.floor(quantity || 1))
+  return r2(p * q)
+}
+
+function build(dealValue: number, feePct: number, closerSharePct: number, adjusted: boolean, log: string | null): FeeBreakdown {
+  const v = Math.max(0, dealValue)
+  const feeValue = r2((v * feePct) / 100)
+  // Parte do closer arredondada para baixo: a plataforma nunca fica um centavo abaixo do piso.
+  const closerValue = Math.floor((feeValue * closerSharePct) + 1e-6) / 100
   return {
     feePct,
     closerSharePct,
     platformSharePct: r4(100 - closerSharePct),
-    savingValue: s,
+    dealValue: v,
     feeValue,
     closerValue,
     platformValue: r2(feeValue - closerValue),
@@ -36,35 +48,28 @@ function build(saving: number, feePct: number, closerSharePct: number, adjusted:
   }
 }
 
-/** Fee e split do modelo antigo (20% / 70-30). */
-export function legacyFee(saving: number): FeeBreakdown {
-  return build(saving, LEGACY_FEE_PCT, LEGACY_CLOSER_SHARE_PCT, false, null)
+/** Taxa fixa (módulo desligado). */
+export function legacyFee(dealValue: number): FeeBreakdown {
+  return build(dealValue, LEGACY_FEE_PCT, LEGACY_CLOSER_SHARE_PCT, false, null)
 }
 
 /**
- * Fee com badges. O fee da empresa nunca fica abaixo do piso; se a parcela da plataforma
- * (fee x fatia da plataforma) ficar abaixo de `platformMinTakePct` do saving, reduz a parcela do closer.
+ * Fee com badges. Nunca abaixo do piso; se a plataforma reter menos que `platformMinTakePct`
+ * do valor do acordo, reduz a parte do closer até respeitar o mínimo.
  */
-export function badgeFee(
-  saving: number,
-  companyTier: BadgeTier,
-  closerTier: BadgeTier | null,
-  config: BadgeConfig,
-): FeeBreakdown {
+export function badgeFee(dealValue: number, companyTier: BadgeTier, closerTier: BadgeTier | null, config: BadgeConfig): FeeBreakdown {
   const feePct = Math.max(companyTier.feePct ?? LEGACY_FEE_PCT, config.feeFloorPct)
   let closerShare = closerTier?.closerSharePct ?? LEGACY_CLOSER_SHARE_PCT
   let adjusted = false
   let log: string | null = null
 
-  // plataforma retém feePct * (100 - closerShare) / 100 do saving
   const platformTake = (feePct * (100 - closerShare)) / 100
   if (platformTake < config.platformMinTakePct) {
     const maxCloser = r4(100 - (config.platformMinTakePct * 100) / feePct)
-    // arredonda para baixo em 4 casas para nunca ficar abaixo do piso
-    const safe = Math.floor(maxCloser * 10_000) / 10_000
-    log = `Trava de margem: parcela do closer reduzida de ${closerShare}% para ${safe}% para a plataforma reter ao menos ${config.platformMinTakePct}% do saving.`
+    const safe = Math.max(0, Math.floor(maxCloser * 10_000) / 10_000)
+    log = `Trava de margem: parte do closer reduzida de ${closerShare}% para ${safe}% do fee para a plataforma reter ao menos ${config.platformMinTakePct}% do valor do acordo.`
     closerShare = safe
     adjusted = true
   }
-  return build(saving, feePct, closerShare, adjusted, log)
+  return build(dealValue, feePct, closerShare, adjusted, log)
 }

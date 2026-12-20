@@ -151,8 +151,8 @@ export async function getAllDeals() {
         companyBadge: fee.companyBadge,
         reserva,
         claimExpiresAt: reserva === 'SUA' ? d.claimExpiresAt : null,
-        // O closer vê só a parte dele e o fee total; nunca o ganho líquido da empresa.
-        fee: { feePct: fee.feePct, feeValue: fee.feeValue, closerSharePct: fee.closerSharePct, closerValue: fee.closerValue, frozen: fee.frozen },
+        // O closer vê o valor do acordo, o fee e a parte dele; nunca a economia líquida da empresa.
+        fee: { basis: fee.basis, dealValue: fee.dealValue, feePct: fee.feePct, feeValue: fee.feeValue, closerSharePct: fee.closerSharePct, closerValue: fee.closerValue, frozen: fee.frozen },
       }
     })
     const ativas = data.filter(d => d.reserva === 'SUA' && (d.status === 'IN_NEGOTIATION' || d.status === 'PENDING_APPROVAL')).length
