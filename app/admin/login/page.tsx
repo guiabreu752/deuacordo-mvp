@@ -68,7 +68,7 @@ export default function AdminLoginPage() {
         <div className="text-center mb-6">
           <span className="text-2xl">🔐</span>
           <h1 className="text-xl font-bold text-white mt-2">Área Restrita do Administrador</h1>
-          <p className="text-xs text-slate-400 mt-1">Digite sua chave master para gerenciar o Pulse e o Academy</p>
+          <p className="text-xs text-slate-400 mt-1">Digite a senha de administrador para gerenciar badges e taxas</p>
         </div>
 
         <Suspense fallback={<div className="text-center text-xs text-slate-400">Carregando formulário...</div>}>

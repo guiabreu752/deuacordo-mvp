@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { DEFAULT_CONFIG, DEFAULT_TIERS } from '../lib/badges/defaults'
 import { evaluateBadge, levelByMetric, metricValue, sustainableLevel, windowStart, windowTotals } from '../lib/badges/engine'
-import { badgeFee, legacyFee } from '../lib/badges/fees'
+import { badgeFee, dealValueOf, legacyFee } from '../lib/badges/fees'
 import { buildSnapshot } from '../lib/badges/snapshot'
 import type { ApprovedDeal, BadgeConfig } from '../lib/badges/types'
 
@@ -55,7 +55,7 @@ describe('janela móvel', () => {
 })
 
 describe('promoção, carência e rebaixamento', () => {
-  const cfg = DEFAULT_CONFIG
+  const cfg: BadgeConfig = { ...DEFAULT_CONFIG, metric: 'SAVING' }
   const rich = { saving: 1_200_000, closedValue: 15_000_000 }
   const poor = { saving: 10_000, closedValue: 50_000 }
 
@@ -97,64 +97,71 @@ describe('promoção, carência e rebaixamento', () => {
   })
 })
 
-describe('piso de fee', () => {
-  it('fee por nível, e nunca abaixo do piso', () => {
-    expect(badgeFee(1000, company[0], closer[0], DEFAULT_CONFIG).feePct).toBe(40)
-    expect(badgeFee(1000, company[3], closer[0], DEFAULT_CONFIG).feePct).toBe(25)
-    const cfg: BadgeConfig = { ...DEFAULT_CONFIG, feeFloorPct: 28 }
-    expect(badgeFee(1000, company[3], closer[0], cfg).feePct).toBe(28)
+describe('fee sobre o valor do acordo', () => {
+  it('percentual por nível da empresa e nunca abaixo do piso', () => {
+    expect(badgeFee(100_000, company[0], closer[0], DEFAULT_CONFIG)).toMatchObject({ feePct: 3, feeValue: 3_000, dealValue: 100_000 })
+    expect(badgeFee(100_000, company[3], closer[0], DEFAULT_CONFIG).feePct).toBe(1.5)
+    const cfg: BadgeConfig = { ...DEFAULT_CONFIG, feeFloorPct: 2 }
+    expect(badgeFee(100_000, company[3], closer[0], cfg).feePct).toBe(2)
+  })
+  it('valor do acordo = preço negociado x quantidade', () => {
+    expect(dealValueOf(12.5, 40)).toBe(500)
+    expect(dealValueOf(100, 0)).toBe(100)
+  })
+  it('parte do closer pelo badge dele', () => {
+    const f = badgeFee(1_000_000, company[0], closer[2], DEFAULT_CONFIG) // 3% => 30.000; closer 70%
+    expect(f).toMatchObject({ feeValue: 30_000, closerValue: 21_000, platformValue: 9_000 })
   })
 })
 
 describe('piso de margem da plataforma', () => {
   it('combinação padrão não precisa de ajuste', () => {
-    const f = badgeFee(1_000_000, company[3], closer[3], DEFAULT_CONFIG) // 25% e closer 75% => plataforma 6,25%
+    const f = badgeFee(1_000_000, company[3], closer[3], DEFAULT_CONFIG) // 1,5% e closer 75% => plataforma 0,375%
     expect(f.marginAdjusted).toBe(false)
-    expect(f.platformValue / f.savingValue).toBeGreaterThanOrEqual(0.06)
+    expect(f.platformValue / f.dealValue).toBeGreaterThanOrEqual(0.0035)
   })
-  it('reduz a parcela do closer e registra no log quando viola o piso', () => {
-    const cfg: BadgeConfig = { ...DEFAULT_CONFIG, platformMinTakePct: 8 }
+  it('reduz a parte do closer e registra no log quando viola o piso', () => {
+    const cfg: BadgeConfig = { ...DEFAULT_CONFIG, platformMinTakePct: 0.5 }
     const f = badgeFee(1_000_000, company[3], closer[3], cfg)
     expect(f.marginAdjusted).toBe(true)
     expect(f.closerSharePct).toBeLessThan(75)
-    expect(f.platformValue / f.savingValue).toBeGreaterThanOrEqual(0.08 - 1e-9)
+    expect(f.platformValue / f.dealValue).toBeGreaterThanOrEqual(0.005 - 1e-9)
     expect(f.log).toMatch(/Trava de margem/)
   })
   it('a plataforma nunca fica abaixo do piso em nenhuma combinação', () => {
-    for (const floor of [6, 8, 10, 12]) {
+    for (const floor of [0.35, 0.5, 0.8, 1]) {
       for (const c of company) for (const k of closer) {
         const f = badgeFee(1_000_000, c, k, { ...DEFAULT_CONFIG, platformMinTakePct: floor })
-        expect(f.platformValue / f.savingValue).toBeGreaterThanOrEqual(floor / 100 - 1e-6)
+        expect(f.platformValue / f.dealValue).toBeGreaterThanOrEqual(floor / 100 - 1e-6)
       }
     }
   })
 })
 
-describe('regra antiga', () => {
-  it('20% e 70/30', () => {
-    const f = legacyFee(1000)
-    expect(f).toMatchObject({ feePct: 20, closerSharePct: 70, platformSharePct: 30, feeValue: 200, closerValue: 140, platformValue: 60 })
+describe('módulo desligado', () => {
+  it('taxa fixa sobre o valor e 70/30', () => {
+    expect(legacyFee(10_000)).toMatchObject({ feePct: 3, closerSharePct: 70, platformSharePct: 30, feeValue: 300, closerValue: 210, platformValue: 90 })
   })
 })
 
 describe('snapshot imutável', () => {
-  it('congela badges, fee, split e saving', () => {
+  it('congela badges, fee, split, valor do acordo e saving', () => {
     const fee = badgeFee(500_000, company[1], closer[2], DEFAULT_CONFIG)
-    const snap = buildSnapshot({ badgesApplied: true, company: company[1], closer: closer[2], fee })
-    expect(snap).toMatchObject({ companyLevel: 2, companyBadge: 'Prata', closerLevel: 3, closerBadge: 'Ouro', feePct: 35, closerSharePct: 70, savingValue: 500_000 })
+    const snap = buildSnapshot({ badgesApplied: true, company: company[1], closer: closer[2], fee, savingValue: 40_000 })
+    expect(snap).toMatchObject({ companyLevel: 2, companyBadge: 'Prata', closerLevel: 3, closerBadge: 'Ouro', feePct: 2.5, closerSharePct: 70, dealValue: 500_000, savingValue: 40_000, feeBase: 'DEAL_VALUE' })
     expect(Object.isFrozen(snap)).toBe(true)
     expect(() => { (snap as { feePct: number }).feePct = 1 }).toThrow()
   })
   it('mudanças futuras de tier/config não alteram um snapshot já criado', () => {
     const tier = { ...company[1] }
     const fee = badgeFee(100_000, tier, closer[0], DEFAULT_CONFIG)
-    const snap = buildSnapshot({ badgesApplied: true, company: tier, closer: closer[0], fee })
-    tier.feePct = 10; tier.name = 'Mudou'
-    expect(snap.feePct).toBe(35)
+    const snap = buildSnapshot({ badgesApplied: true, company: tier, closer: closer[0], fee, savingValue: 0 })
+    tier.feePct = 0.1; tier.name = 'Mudou'
+    expect(snap.feePct).toBe(2.5)
     expect(snap.companyBadge).toBe('Prata')
   })
-  it('sem o módulo, o snapshot registra a regra antiga', () => {
-    const snap = buildSnapshot({ badgesApplied: false, company: null, closer: null, fee: legacyFee(1000) })
-    expect(snap).toMatchObject({ badgesApplied: false, companyLevel: null, feePct: 20, closerSharePct: 70 })
+  it('sem o módulo, o snapshot registra a taxa fixa', () => {
+    const snap = buildSnapshot({ badgesApplied: false, company: null, closer: null, fee: legacyFee(1000), savingValue: 10 })
+    expect(snap).toMatchObject({ badgesApplied: false, companyLevel: null, feePct: 3, closerSharePct: 70 })
   })
 })

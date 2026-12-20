@@ -19,7 +19,7 @@ function TierTable({ side, tiers, onChange }: { side: 'COMPANY' | 'CLOSER'; tier
         <thead className="bg-slate-50 text-xs font-semibold text-slate-500">
           <tr>
             <th className="p-3">Nível</th><th className="p-3">Nome</th><th className="p-3">Saving mínimo (R$)</th><th className="p-3">Valor fechado mínimo (R$)</th><th className="p-3">Atividade mínima (R$)</th>
-            <th className="p-3">{side === 'COMPANY' ? 'Fee sobre o saving (%)' : 'Parcela do closer (%)'}</th>
+            <th className="p-3">{side === 'COMPANY' ? 'Fee sobre o valor do acordo (%)' : 'Parte do closer no fee (%)'}</th>
             {side === 'CLOSER' && <th className="p-3">Mesas simultâneas</th>}
           </tr>
         </thead>
@@ -90,7 +90,7 @@ export default function AdminBadgesPage() {
           <label className="text-xs font-semibold text-slate-600">Métrica do badge
             <select className={`${input} mt-1`} value={cfg.metric} onChange={e => setCfg({ metric: e.target.value as 'SAVING' | 'CLOSED_VALUE' })}>
               <option value="SAVING">Saving verificado</option>
-              <option value="CLOSED_VALUE">Valor total fechado</option>
+              <option value="CLOSED_VALUE">Valor total fechado (recomendado, auditável)</option>
             </select>
           </label>
           <label className="text-xs font-semibold text-slate-600">Janela móvel (meses)
@@ -99,13 +99,13 @@ export default function AdminBadgesPage() {
           <label className="text-xs font-semibold text-slate-600">Carência antes de rebaixar (dias)
             <input className={`${input} mt-1`} inputMode="numeric" value={Number.isNaN(cfg.graceDays) ? '' : cfg.graceDays} onChange={e => setCfg({ graceDays: num(e.target.value) })} />
           </label>
-          <label className="text-xs font-semibold text-slate-600">Piso do fee da empresa (%)
+          <label className="text-xs font-semibold text-slate-600">Piso do fee (% do valor do acordo)
             <input className={`${input} mt-1`} inputMode="decimal" value={Number.isNaN(cfg.feeFloorPct) ? '' : cfg.feeFloorPct} onChange={e => setCfg({ feeFloorPct: num(e.target.value) })} />
           </label>
           <label className="text-xs font-semibold text-slate-600">Exclusividade do Closer ao assumir (horas)
             <input className={`${input} mt-1`} inputMode="numeric" value={Number.isNaN(cfg.claimHours) ? '' : cfg.claimHours} onChange={e => setCfg({ claimHours: num(e.target.value) })} />
           </label>
-          <label className="text-xs font-semibold text-slate-600">Margem mínima da plataforma (% do saving)
+          <label className="text-xs font-semibold text-slate-600">Margem mínima da plataforma (% do valor do acordo)
             <input className={`${input} mt-1`} inputMode="decimal" value={Number.isNaN(cfg.platformMinTakePct) ? '' : cfg.platformMinTakePct} onChange={e => setCfg({ platformMinTakePct: num(e.target.value) })} />
           </label>
         </div>
@@ -116,7 +116,7 @@ export default function AdminBadgesPage() {
         <TierTable side="COMPANY" tiers={data.tiers} onChange={setTier} />
         <h2 className="pt-4 font-bold text-slate-900">Níveis do Closer</h2>
         <TierTable side="CLOSER" tiers={data.tiers} onChange={setTier} />
-        <p className="text-xs text-slate-500">Os limites de valor fechado do Closer e as atividades mínimas vieram como sugestão inicial: revise antes de ligar o módulo.</p>
+        <p className="text-xs text-slate-500">Fee cobrado sobre o valor do acordo (preço negociado × quantidade), pago pelo comprador na plataforma. Mudanças valem para as próximas aprovações; mesas aprovadas não mudam.</p>
         <div className="flex gap-3 pt-2">
           <button disabled={busy} onClick={salvar} className="rounded-full bg-emerald-700 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">Salvar configuração</button>
           <button disabled={busy} onClick={recalcular} className="rounded-full bg-white px-5 py-2 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-50">Rodar rotina diária agora</button>
@@ -125,7 +125,7 @@ export default function AdminBadgesPage() {
 
       <section className="rounded-3xl bg-white p-6 ring-1 ring-slate-200">
         <h2 className="font-bold text-slate-900">Módulo por empresa</h2>
-        <p className="text-sm text-slate-500">Badges são o modelo padrão de comissão. Desligado para uma empresa, ela volta à regra antiga: 20% de fee e split 70/30.</p>
+        <p className="text-sm text-slate-500">Badges são o modelo padrão de comissão. Desligado para uma empresa, ela paga a taxa fixa de 3% do valor do acordo, com split 70/30.</p>
         <ul className="mt-4 divide-y divide-slate-100">
           {data.organizations.map(o => (
             <li key={o.id} className="flex items-center justify-between py-3 text-sm">

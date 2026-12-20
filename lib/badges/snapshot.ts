@@ -8,6 +8,8 @@ export interface FeeSnapshotData {
   closerLevel: number | null
   closerBadge: string | null
   savingValue: number
+  dealValue: number
+  feeBase: 'DEAL_VALUE' | 'SAVING'
   feePct: number
   closerSharePct: number
   platformSharePct: number
@@ -24,6 +26,7 @@ export function buildSnapshot(input: {
   company: BadgeTier | null
   closer: BadgeTier | null
   fee: FeeBreakdown
+  savingValue: number
 }): Readonly<FeeSnapshotData> {
   const { fee } = input
   return Object.freeze({
@@ -32,7 +35,9 @@ export function buildSnapshot(input: {
     companyBadge: input.company?.name ?? null,
     closerLevel: input.closer?.level ?? null,
     closerBadge: input.closer?.name ?? null,
-    savingValue: fee.savingValue,
+    savingValue: Math.max(0, input.savingValue),
+    dealValue: fee.dealValue,
+    feeBase: 'DEAL_VALUE',
     feePct: fee.feePct,
     closerSharePct: fee.closerSharePct,
     platformSharePct: fee.platformSharePct,

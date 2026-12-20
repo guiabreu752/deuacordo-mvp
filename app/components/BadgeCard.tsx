@@ -36,9 +36,9 @@ export function BadgeMedal({ level, name }: { level: number; name: string }) {
 }
 
 export default function BadgeCard({ o, title, showLink = true }: { o: BadgeOverview; title: string; showLink?: boolean }) {
-  const metricLabel = o.metric === 'SAVING' ? 'de saving' : 'em valor fechado'
+  const metricLabel = o.metric === 'SAVING' ? 'de saving' : 'em acordos fechados'
   const progress = o.nextThreshold && o.nextThreshold > 0 ? Math.min(100, Math.round((o.value / o.nextThreshold) * 100)) : 100
-  const reward = o.side === 'COMPANY' ? `Fee de sucesso: ${o.rewardPct}% do saving` : `Sua parcela do fee: ${o.rewardPct}%`
+  const reward = o.side === 'COMPANY' ? `Fee: ${o.rewardPct}% do valor do acordo` : `Sua parcela do fee: ${o.rewardPct}%`
 
   return (
     <section className="rounded-3xl bg-white p-6 ring-1 ring-slate-200 sm:p-8">

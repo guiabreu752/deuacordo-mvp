@@ -36,7 +36,7 @@ function useFeeTable() {
 
 function Preview({ atual, alvo, quantidade }: any) {
   const feeTable = useFeeTable()
-  const feePct = feeTable?.entryPct ?? 40
+  const feePct = feeTable?.entryPct ?? 3
   const a = parseFloat(atual.replace(',', '.')) || 0
   const b = parseFloat(alvo.replace(',', '.')) || 0
   const qty = parseInt(quantidade) || 1
@@ -46,14 +46,16 @@ function Preview({ atual, alvo, quantidade }: any) {
   const savingUnit = a - b
   const savingTotal = savingUnit * qty
   const pct = ((savingUnit / a) * 100).toFixed(1)
-  const fee = (savingTotal * feePct / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-  const liq = (savingTotal * (1 - feePct / 100)).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  const valorAcordo = b * qty
+  const feeNum = valorAcordo * feePct / 100
+  const fee = feeNum.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  const liq = (savingTotal - feeNum).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 
   return (
     <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: 10, padding: '0.9rem', marginBottom: '1rem' }}>
       <p style={{ fontSize: 11, color: '#047857', marginBottom: 4, fontWeight: 700, letterSpacing: '0.07em', margin: '0 0 4px' }}>PRÉVIA DO SAVING TOTAL ({qty} {qty > 1 ? 'UNIDADES' : 'UNIDADE'})</p>
       <p style={{ fontSize: 24, fontWeight: 800, color: '#059669', margin: '0 0 3px' }}>{pct}% de economia estimada</p>
-      <p style={{ fontSize: 12, color: '#065F46', margin: 0 }}>Fee DeuAcordo (badge de entrada, {feePct}%): {fee} · Economia líquida: <strong>{liq}</strong></p>
+      <p style={{ fontSize: 12, color: '#065F46', margin: 0 }}>Fee DeuAcordo ({feePct}% do valor do acordo): {fee} · Economia líquida: <strong>{liq}</strong></p>
     </div>
   )
 }
@@ -158,7 +160,7 @@ export default function EmpresaWizardPage() {
           </h1>
           <p style={{ fontSize: 14, color: '#475569', lineHeight: 1.65, margin: '0 0 1.5rem' }}>
             Cadastre o que precisa sourcear. Um negociador busca alternativas e negocia por você.
-            Você só paga <strong style={{ color: '#059669', background: '#ECFDF5', padding: '2px 6px', borderRadius: 4 }}>uma parte da economia real</strong>, e a taxa cai a cada badge de relacionamento.
+            Você só paga <strong style={{ color: '#059669', background: '#ECFDF5', padding: '2px 6px', borderRadius: 4 }}>quando o acordo fecha</strong>: um percentual do valor, que cai a cada badge de relacionamento.
           </p>
         </div>
       )}
@@ -259,7 +261,7 @@ export default function EmpresaWizardPage() {
             <Preview atual={f.preco_atual} alvo={f.preco_alvo} quantidade={f.quantidade} />
           </div>
           <div style={{ background: '#F1F5F9', borderRadius: 8, padding: '0.9rem', margin: '1rem 0', fontSize: 12, color: '#475569', lineHeight: 1.6, border: '1px solid #E2E8F0' }}>
-            Você só paga <strong style={{ color: '#059669' }}>o fee sobre a economia gerada</strong> após confirmar o resultado, e ele diminui conforme seu badge sobe.
+            Você só paga <strong style={{ color: '#059669' }}>um percentual do valor do acordo</strong> se aprovar a proposta. O pagamento ao fornecedor passa pela plataforma, e a taxa diminui conforme seu badge sobe.
             Se não houver saving, não há custo.
           </div>
           {erro && <p style={{ color: '#DC2626', fontSize: 13, margin: '0 0 8px', fontWeight: 600 }}>⚠️ {erro}</p>}
@@ -281,7 +283,7 @@ export default function EmpresaWizardPage() {
               'Um Closer qualificado assume a mesa e busca fornecedores.',
               'Sua identidade permanece protegida (Duplo-Cego).',
               'Você acompanha a proposta gerada diretamente no seu Dashboard.',
-              'Se você aprovar o saving, o fee do seu badge é faturado.'
+              'Se você aprovar a proposta, paga o acordo pela plataforma, com o fee do seu badge.'
             ].map((s, i) => (
               <div key={i} style={{ display: 'flex', gap: 10, marginBottom: 8, alignItems: 'flex-start' }}>
                 <span style={{ width: 20, height: 20, background: '#10B981', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: '#FFFFFF', flexShrink: 0 }}>{i + 1}</span>
@@ -303,7 +305,7 @@ export default function EmpresaWizardPage() {
       )}
 
       <footer style={{ borderTop: '1px solid #E2E8F0', background: '#FFFFFF', padding: '1.25rem', textAlign: 'center', marginTop: '2rem' }}>
-        <p style={{ fontSize: 11, color: '#64748B', margin: 0 }}>DeuAcordo.com · Procurement-as-a-Service B2B · Success fee por badge de relacionamento</p>
+        <p style={{ fontSize: 11, color: '#64748B', margin: 0 }}>DeuAcordo.com · Procurement-as-a-Service B2B · Fee sobre o valor do acordo, por badge de relacionamento</p>
       </footer>
     </div>
   )

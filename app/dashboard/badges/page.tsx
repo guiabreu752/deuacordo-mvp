@@ -23,7 +23,7 @@ function Timeline({ o, title }: { o: BadgeOverview; title: string }) {
           <div key={t.level} className={`rounded-2xl p-4 ring-1 ${t.level === o.level ? 'bg-emerald-50 ring-emerald-300' : 'bg-slate-50 ring-slate-200'}`}>
             <BadgeMedal level={t.level} name={t.name} />
             <p className="mt-2 text-xs text-slate-500">{t.threshold > 0 ? `A partir de ${brl(t.threshold)}` : 'Entrada'}</p>
-            <p className="text-xs font-semibold text-slate-700">{o.side === 'COMPANY' ? `Fee ${t.rewardPct}%` : `Parcela ${t.rewardPct}%`}</p>
+            <p className="text-xs font-semibold text-slate-700">{o.side === 'COMPANY' ? `Fee ${t.rewardPct}% do valor` : `${t.rewardPct}% do fee`}</p>
           </div>
         ))}
       </div>
@@ -71,7 +71,7 @@ export default function BadgesPage() {
   }
 
   return (
-    <AppShell active="badges" userName={user?.email?.split('@')[0] ?? ''} userEmail={user?.email} orgName={null} onLogout={sair} title="Badges de relacionamento" subtitle="Quanto mais valor você gera, menor a sua taxa">
+    <AppShell active="badges" userName={user?.email?.split('@')[0] ?? ''} userEmail={user?.email} orgName={null} onLogout={sair} title="Badges de relacionamento" subtitle="Quanto mais você fecha pela plataforma, menor a sua taxa">
       {loading ? (
         <div className="flex justify-center py-20"><Spinner /></div>
       ) : !data?.enabled ? (
